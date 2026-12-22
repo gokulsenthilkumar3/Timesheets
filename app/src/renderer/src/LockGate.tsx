@@ -1,4 +1,5 @@
 import { ReactNode, useEffect, useRef, useState } from 'react'
+import { Icon } from './ui'
 
 /** Shows children only while unlocked. Locked UI never renders any data. */
 export function LockGate({ children }: { children: ReactNode }) {
@@ -17,7 +18,7 @@ export function LockGate({ children }: { children: ReactNode }) {
   return (
     <div style={{ height: '100vh', display: 'grid', placeItems: 'center' }}>
       <div className="card" style={{ width: 320, textAlign: 'center' }}>
-        <div style={{ fontSize: 34 }}>🔒</div><h2 style={{ margin: '6px 0 12px' }}>Timesheets is locked</h2>
+        <div style={{ color: "var(--acc)" }}><Icon name="lock" size={34} /></div><h2 style={{ margin: '6px 0 12px' }}>Timesheets is locked</h2>
         <input ref={input} type="password" autoFocus value={pin} disabled={wait > 0} onChange={e => setPin(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && pin && submit()} placeholder="Enter PIN" style={{ width: '100%', textAlign: 'center', fontSize: 18 }} />
         {err && <div style={{ color: 'var(--bad)', marginTop: 8 }}>{wait > 0 ? `${err}. Try again in ${Math.ceil(wait / 1000)}s` : err}</div>}

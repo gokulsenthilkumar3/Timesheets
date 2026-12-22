@@ -27,3 +27,4 @@ npm test           # 34 unit/integration tests
 - Design/decisions: `docs/DESIGN.md`. Schema: `docs/schema.sql` (the app loads it directly).
 - **PIN lock** (Settings -> Security): scrypt-hashed PIN; locks at app start, when Windows locks the screen, after being hidden in the tray for N minutes, or via tray "Lock now". While locked, every data call is refused by the main process, and wrong PINs are rate-limited. It is an app lock, not disk encryption (the .db file is not encrypted; use BitLocker).
 - **Icon**: regenerate with `cd app && npx electron build/make-icon.cjs` (writes `resources/icon.png` and `build/icon.ico`).
+- **UI**: light/dark/system theme, toasts with Undo, `Ctrl+K` command palette, shortcuts `N` (new entry) and `/` (search), Week grid page, day timeline, project colours, first-run setup. Insights estimates presence from logged time on days without a check-out (marked "estimated").

@@ -1,56 +1,84 @@
 import { useEffect, useState } from 'react'
 import { call, useData } from '../hooks'
+import { Chips, Dot, Icon, useToast } from '../ui'
+import { getThemePref, setThemePref, ThemePref } from '../theme'
 
-const KINDS: Record<string, string> = { checkin: 'Check-in reminder', checkout: 'Check-out reminder', log_nudge: 'Log nudge (minutes since last activity)',
-  timer_running: 'Timer still running (minutes)', weekly_review: 'Weekly review', idle: 'Idle', break_over: 'Break over', custom: 'Custom' }
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const KINDS: Record<string, string> = { checkin: 'Check-in reminder', checkout: 'Check-out reminder', log_nudge: 'Nudge to log', timer_running: 'Timer still running', weekly_review: 'Weekly review', idle: 'Idle', break_over: 'Break over', custom: 'Custom' }
+const dayText = (w: string) => { const s = w.split(',').filter(Boolean).join(','); return s === '1,2,3,4,5' ? 'every weekday' : s === '1,2,3,4,5,6,7' ? 'every day' : w.split(',').filter(Boolean).map(n => DAYS[+n - 1]).join(', ') || 'never' }
+const describe = (r: any) => `${r.time_local ? `at ${r.time_local}` : r.interval_min ? `every ${r.interval_min} min` : ''} · ${dayText(r.weekdays)}`
+
+function DayPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const set = new Set(value.split(',').filter(Boolean).map(Number))
+  const tog = (n: number) => { set.has(n) ? set.delete(n) : set.add(n); onChange([...set].sort().join(',')) }
+  return <div className="chips" role="group" aria-label="Days">{DAYS.map((d, i) => <button key={d} className={'chip' + (set.has(i + 1) ? ' on' : '')} aria-pressed={set.has(i + 1)} onClick={() => tog(i + 1)}>{d}</button>)}</div>
+}
 
 export function Settings() {
-  const [s, setS] = useState<Record<string, string>>({})
-  const [rem, setRem] = useState<any[]>([]); const [lists, reloadLists] = useData<any>('lists'); const [auto, setAuto] = useState(false)
+  const toast = useToast()
+  const [tab, setTab] = useState('general')
+  const [s, setS] = useState<Record<string, string>>({}); const [rem, setRem] = useState<any[]>([]); const [auto, setAuto] = useState(false)
+  const [lists, reloadLists] = useData<any>('lists'); const [theme, setTheme] = useState<ThemePref>(getThemePref())
   const [sec, setSec] = useState({ hasPin: false, cur: '', next: '', next2: '', msg: '' })
-  const refreshSec = () => window.ts.lockState().then(x => setSec(p => ({ ...p, hasPin: x.hasPin })))
   const [np, setNp] = useState({ project: '', category: '', source: '' })
+  const refreshSec = () => window.ts.lockState().then(x => setSec(p => ({ ...p, hasPin: x.hasPin })))
   useEffect(() => { call('getSettings').then(setS); call('listReminders').then(setRem); window.ts.getAutostart().then(setAuto); refreshSec() }, [])
-  const put = (k: string, v: string) => call('setSetting', k, v).then(setS)
+  const put = (k: string, v: string) => { setS(p => ({ ...p, [k]: v })); call('setSetting', k, v) }
   const upd = (id: number, patch: any) => setRem(rem.map(r => r.id === id ? { ...r, ...patch } : r))
-  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-  const toggleDay = (r: any, n: number) => { const set = new Set(r.weekdays.split(',').filter(Boolean).map(Number)); set.has(n) ? set.delete(n) : set.add(n); upd(r.id, { weekdays: [...set].sort().join(',') }) }
-  return (<><h2>Settings</h2>
-    <div className="card grid">
-      <label>Target hours per day<input type="number" step="0.5" value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
-      <label>Workdays (ISO, 1=Mon)<input value={s.workdays ?? ''} onChange={e => put('workdays', e.target.value)} /></label>
-      <label>Backup folder (blank = Documents\TimesheetsBackups)<input value={s.backup_dir ?? ''} onChange={e => put('backup_dir', e.target.value)} /></label>
-      <label style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders)</label></div>
-    <h3>Security</h3>
-    <div className="card">
-      <div className="mute" style={{ marginBottom: 8 }}>{sec.hasPin ? 'PIN lock is ON: the app locks at start, when the screen locks, and after being hidden in the tray.' : 'No PIN set.'} It stops other people using the app on this PC; the database file itself is not encrypted (use BitLocker for that).</div>
+  const saveRem = (r: any) => call('saveReminder', r).then(x => { setRem(x); toast('Reminder saved', { kind: 'ok' }) })
+
+  return (<><div className="pagehead"><h2>Settings</h2></div>
+    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags']].map(([k, l]) =>
+      <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+
+    {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))' }}>
+      <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
+      <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
+      <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
+      <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></div>}
+
+    {tab === 'reminders' && rem.map(r => <div className="card" key={r.id}>
+      <div className="row"><label className="inline"><input type="checkbox" checked={!!r.is_enabled} onChange={e => { const n = { ...r, is_enabled: e.target.checked ? 1 : 0 }; upd(r.id, n); saveRem(n) }} /><b>{KINDS[r.kind] ?? r.kind}</b></label>
+        <span className="mute small">{describe(r)}</span></div>
+      <div className="row" style={{ marginTop: 10 }}>
+        <label style={{ width: 280 }}>Message<input value={r.label ?? ''} onChange={e => upd(r.id, { label: e.target.value })} /></label>
+        {r.time_local !== null && <label>Time<input type="time" value={r.time_local} onChange={e => upd(r.id, { time_local: e.target.value })} /></label>}
+        {r.interval_min !== null && <label style={{ width: 120 }}>Every (min)<input type="number" min={5} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} /></label>}
+        <label>Days<DayPicker value={r.weekdays} onChange={v => upd(r.id, { weekdays: v })} /></label>
+        <button className="btn right" onClick={() => saveRem(r)}>Save</button></div></div>)}
+
+    {tab === 'security' && <div className="card">
+      <p className="mute" style={{ marginTop: 0 }}>{sec.hasPin ? 'PIN lock is ON: the app locks at start, when Windows locks, and after being hidden in the tray.' : 'No PIN set.'} It stops other people using the app on this PC. The database file itself is not encrypted (use BitLocker for that).</p>
       <div className="row">
-        {sec.hasPin && <input type="password" placeholder="Current PIN" value={sec.cur} onChange={e => setSec({ ...sec, cur: e.target.value })} />}
-        <input type="password" placeholder={sec.hasPin ? 'New PIN' : 'Choose PIN (4+ chars)'} value={sec.next} onChange={e => setSec({ ...sec, next: e.target.value })} />
-        <input type="password" placeholder="Repeat PIN" value={sec.next2} onChange={e => setSec({ ...sec, next2: e.target.value })} />
+        {sec.hasPin && <input type="password" aria-label="Current PIN" placeholder="Current PIN" value={sec.cur} onChange={e => setSec({ ...sec, cur: e.target.value })} />}
+        <input type="password" aria-label="New PIN" placeholder={sec.hasPin ? 'New PIN' : 'Choose PIN (4+ characters)'} value={sec.next} onChange={e => setSec({ ...sec, next: e.target.value })} />
+        <input type="password" aria-label="Repeat PIN" placeholder="Repeat PIN" value={sec.next2} onChange={e => setSec({ ...sec, next2: e.target.value })} />
         <button className="btn pri" onClick={async () => {
           if (sec.next !== sec.next2) return setSec({ ...sec, msg: 'PINs do not match' })
           const r = await window.ts.setPin(sec.next, sec.cur || undefined)
-          setSec({ hasPin: r.ok || sec.hasPin, cur: '', next: '', next2: '', msg: r.ok ? 'PIN saved' : r.error ?? 'Failed' })
+          setSec({ hasPin: r.ok || sec.hasPin, cur: '', next: '', next2: '', msg: r.ok ? '' : r.error ?? 'Failed' }); if (r.ok) toast('PIN saved', { kind: 'ok' })
         }}>{sec.hasPin ? 'Change PIN' : 'Set PIN'}</button>
-        {sec.hasPin && <button className="btn bad" onClick={async () => { const r = await window.ts.removePin(sec.cur); setSec({ hasPin: !r.ok, cur: '', next: '', next2: '', msg: r.ok ? 'PIN removed' : r.error ?? 'Failed' }) }}>Remove PIN (enter current)</button>}
-        {sec.hasPin && <button className="btn" onClick={() => window.ts.lockNow()}>Lock now</button>}
-        <span className="mute">{sec.msg}</span></div>
-      <label style={{ marginTop: 10, maxWidth: 360 }}>Auto-lock after hidden in tray for (minutes, 0 = immediately)
-        <input type="number" min={0} value={s.lock_after_min ?? '5'} onChange={e => { setS({ ...s, lock_after_min: e.target.value }); window.ts.setLockAfter(+e.target.value) }} /></label></div>
-    <h3>Reminders</h3>
-    {rem.map(r => <div className="card row" key={r.id}>
-      <label style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={!!r.is_enabled} onChange={e => upd(r.id, { is_enabled: e.target.checked ? 1 : 0 })} /><b>{KINDS[r.kind] ?? r.kind}</b></label>
-      <input value={r.label ?? ''} onChange={e => upd(r.id, { label: e.target.value })} style={{ width: 230 }} />
-      {r.time_local !== null && <input type="time" value={r.time_local} onChange={e => upd(r.id, { time_local: e.target.value })} />}
-      {r.interval_min !== null && <label style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>every<input type="number" style={{ width: 70 }} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} />min</label>}
-      <span>{days.map((d, i) => <label key={d} style={{ display: 'inline-flex', flexDirection: 'row', gap: 2, marginRight: 6 }}><input type="checkbox" checked={r.weekdays.split(',').includes(String(i + 1))} onChange={() => toggleDay(r, i + 1)} />{d}</label>)}</span>
-      <button className="btn right" onClick={() => call('saveReminder', r).then(setRem)}>Save</button></div>)}
-    <h3>Projects, categories, tracked-in</h3>
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))' }}>
-      {(['project', 'category', 'source'] as const).map(t => <div className="card" key={t}><b style={{ textTransform: 'capitalize' }}>{t}s</b>
-        <div style={{ margin: '8px 0' }}>{lists?.[t === 'category' ? 'categories' : t + 's']?.map((x: any) => <span className="pill" key={x.id}>{x.name} <a style={{ cursor: 'pointer' }} onClick={() => call('archiveLookup', t, x.id).then(reloadLists)}>×</a></span>)}</div>
-        <div className="row"><input value={np[t]} onChange={e => setNp({ ...np, [t]: e.target.value })} placeholder={`new ${t}`} />
-          <button className="btn" onClick={() => np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })}>Add</button></div></div>)}</div>
+        {sec.hasPin && <button className="btn bad" onClick={async () => { const r = await window.ts.removePin(sec.cur); setSec({ hasPin: !r.ok, cur: '', next: '', next2: '', msg: r.ok ? '' : r.error ?? 'Failed' }); if (r.ok) toast('PIN removed') }}>Remove PIN</button>}
+        {sec.hasPin && <button className="btn" onClick={() => window.ts.lockNow()}><Icon name="lock" /> Lock now</button>}
+        {sec.msg && <span style={{ color: 'var(--bad)' }}>{sec.msg}</span>}</div>
+      <label style={{ marginTop: 14, maxWidth: 360 }}>Auto-lock after hidden in tray (minutes, 0 = immediately)
+        <input type="number" min={0} value={s.lock_after_min ?? '5'} onChange={e => { setS({ ...s, lock_after_min: e.target.value }); window.ts.setLockAfter(+e.target.value) }} /></label></div>}
+
+    {tab === 'data' && <div className="card">
+      <label style={{ maxWidth: 520 }}>Backup folder (blank = Documents\TimesheetsBackups; avoid synced folders)<input value={s.backup_dir ?? ''} onChange={e => put('backup_dir', e.target.value)} /></label>
+      <div className="row" style={{ marginTop: 12 }}>
+        <button className="btn pri" onClick={async () => toast('Backup saved: ' + await window.ts.backupNow(), { kind: 'ok' })}>Back up now</button>
+        <button className="btn" onClick={async () => toast(`Imported ${await window.ts.importCsv()} rows from the old log.csv`, { kind: 'ok' })}>Import old log.csv</button>
+        <span className="mute small">A backup also runs automatically each day (last 14 kept).</span></div></div>}
+
+    {tab === 'lists' && <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(280px,1fr))' }}>
+      {(['project', 'category', 'source'] as const).map(t => <div className="card" key={t}><b style={{ textTransform: 'capitalize' }}>{t === 'source' ? 'Tracked in' : t + 's'}</b>
+        <div style={{ margin: '10px 0' }}>{lists?.[t === 'category' ? 'categories' : t + 's']?.map((x: any) => <div key={x.id} className="row" style={{ gap: 8, marginBottom: 4 }}>
+          {t !== 'source' ? <input type="color" aria-label={`Colour for ${x.name}`} value={x.color || '#5aa2ff'} style={{ width: 30, padding: 1, minHeight: 28 }} onChange={e => call('setColor', t, x.id, e.target.value).then(reloadLists)} /> : <Dot />}
+          <span className="grow">{x.name}</span>
+          <button className="iconbtn danger" aria-label={`Archive ${x.name}`} title="Archive" onClick={() => call('archiveLookup', t, x.id).then(reloadLists)}><Icon name="x" size={14} /></button></div>)}</div>
+        <div className="row"><input className="grow" value={np[t]} aria-label={`New ${t}`} onChange={e => setNp({ ...np, [t]: e.target.value })} placeholder={`New ${t}`}
+          onKeyDown={e => e.key === 'Enter' && np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })} />
+          <button className="btn" onClick={() => np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })}>Add</button></div></div>)}</div>}
   </>)
 }

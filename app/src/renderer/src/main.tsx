@@ -4,5 +4,9 @@ import './styles.css'
 import { App } from './App'
 import { QuickAdd } from './QuickAdd'
 import { LockGate } from './LockGate'
+import { ToastProvider } from './ui'
+import { initTheme } from './theme'
 
-createRoot(document.getElementById('root')!).render(<LockGate>{location.hash === '#quick' ? <QuickAdd /> : <App />}</LockGate>)
+initTheme()
+createRoot(document.getElementById('root')!).render(
+  <ToastProvider><LockGate>{location.hash === '#quick' ? <QuickAdd /> : <App />}</LockGate></ToastProvider>)

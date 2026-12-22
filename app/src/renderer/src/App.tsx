@@ -1,27 +1,79 @@
-import React, { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Today } from './pages/Today'
+import { Week } from './pages/Week'
 import { Entries } from './pages/Entries'
 import { Insights } from './pages/Insights'
 import { Achievements, Reviews } from './pages/Reviews'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
+import { Palette, Command } from './Palette'
+import { Onboarding } from './Onboarding'
+import { CheckOutModal } from './CheckOut'
+import { Icon, useToast } from './ui'
+import { call, cmd } from './hooks'
+import { getThemePref, setThemePref, resolvedTheme } from './theme'
+import icon from '../../../resources/icon.png'
 
-const PAGES = { today: ['Today', Today], entries: ['Entries', Entries], insights: ['Insights', Insights], achievements: ['Achievements', Achievements],
-  reviews: ['Reviews', Reviews], reports: ['Reports', Reports], settings: ['Settings', Settings] } as const
-type Key = keyof typeof PAGES
+const PAGES = [
+  ['today', 'Today', 'home', Today], ['week', 'Week', 'grid', Week], ['entries', 'Entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
+  ['achievements', 'Achievements', 'trophy', Achievements], ['reviews', 'Reviews', 'book', Reviews], ['reports', 'Reports', 'file', Reports], ['settings', 'Settings', 'cog', Settings]
+] as const
+type Key = (typeof PAGES)[number][0]
+
+const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
 export function App() {
   const [page, setPage] = useState<Key>('today')
-  useEffect(() => window.ts.onNavigate(p => PAGES[p as Key] && setPage(p as Key)), [])
-  const Page = PAGES[page][1] as React.ComponentType
+  const [pal, setPal] = useState(false); const [checkout, setCheckout] = useState(false); const [onboard, setOnboard] = useState(false)
+  const [, setTheme] = useState(0); const toast = useToast()
+  const go = (p: Key, after?: string) => { setPage(p); if (after) setTimeout(() => window.dispatchEvent(new Event(after)), 60) }
+
+  useEffect(() => window.ts.onNavigate(p => PAGES.some(x => x[0] === p) && setPage(p as Key)), [])
+  useEffect(() => { call<Record<string, string>>('getSettings').then(s => !s.onboarded && setOnboard(true)) }, [])
+  useEffect(() => { const h = () => setTheme(x => x + 1); window.addEventListener('ts-theme', h); return () => window.removeEventListener('ts-theme', h) }, [])
+  useEffect(() => {
+    const h = (e: Event) => { if ((e as CustomEvent).detail.name === 'checkout') setCheckout(true) }
+    window.addEventListener('ts-cmd', h); return () => window.removeEventListener('ts-cmd', h)
+  }, [])
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal(p => !p); return }
+      if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.key === 'n') { e.preventDefault(); go('today', 'ts-focus-quicklog') }
+      else if (e.key === '/') { e.preventDefault(); go('entries', 'ts-focus-search') }
+    }
+    window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
+  }, [])
+
+  const commands = useMemo<Command[]>(() => [
+    ...PAGES.map(([k, label, ic]) => ({ id: 'go-' + k, label: `Go to ${label}`, icon: ic, run: () => setPage(k) })),
+    { id: 'new', label: 'New entry', icon: 'plus', hint: 'N', run: () => go('today', 'ts-focus-quicklog') },
+    { id: 'in', label: 'Check in', icon: 'play', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
+    { id: 'out', label: 'Check out…', icon: 'check', run: () => setCheckout(true) },
+    { id: 'brk', label: 'Start / end break', icon: 'coffee', run: async () => { const t = await call('today'); await call(t.onBreak ? 'endBreak' : 'startBreak') } },
+    { id: 'stop', label: 'Stop running timer', icon: 'stop', run: () => call('stopTimer').then(() => toast('Timer stopped')) },
+    { id: 'theme', label: 'Toggle light / dark theme', icon: 'sun', run: () => setThemePref(resolvedTheme() === 'dark' ? 'light' : 'dark') },
+    { id: 'lock', label: 'Lock now', icon: 'lock', run: () => window.ts.lockNow() }
+  ], [])
+
+  const Page = PAGES.find(p => p[0] === page)![3] as React.ComponentType
+  const dark = resolvedTheme() === 'dark'
   return (
     <div className="app">
-      <nav>
-        <h1>⏱ Timesheets</h1>
-        {(Object.keys(PAGES) as Key[]).map(k => <button key={k} className={k === page ? 'on' : ''} onClick={() => setPage(k)}>{PAGES[k][0]}</button>)}
-        <div className="mute" style={{ marginTop: 'auto', fontSize: 11, padding: 8 }}>Private · local only<br />Ctrl+Alt+L quick add</div>
+      <nav aria-label="Main">
+        <div className="brand"><img src={icon} alt="" /><span>Timesheets</span></div>
+        {PAGES.map(([k, label, ic]) => <button key={k} className={'nav' + (k === page ? ' on' : '')} aria-current={k === page ? 'page' : undefined} title={label} onClick={() => setPage(k)}><Icon name={ic} size={17} /><span className="lbl">{label}</span></button>)}
+        <div className="foot">
+          <button className="nav" title="Command palette (Ctrl+K)" onClick={() => setPal(true)}><Icon name="cmd" size={17} /><span className="lbl">Commands <kbd>Ctrl K</kbd></span></button>
+          <button className="nav" title="Toggle theme" onClick={() => setThemePref(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
+          <span>Private · local only</span>
+        </div>
       </nav>
-      <main><Page /></main>
+      <main><div className="page"><Page /></div></main>
+      {pal && <Palette commands={commands} onClose={() => setPal(false)} />}
+      {checkout && <CheckOutModal onClose={() => setCheckout(false)} />}
+      {onboard && <Onboarding onDone={() => setOnboard(false)} />}
     </div>
   )
 }
+export { cmd }

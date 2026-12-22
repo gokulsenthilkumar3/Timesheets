@@ -60,3 +60,42 @@ describe('missingDays', () => {
     expect(m).toEqual(['2026-12-17', '2026-12-18'])
   })
 })
+
+describe('estimated presence, week grid, colours', () => {
+  it('counts past days without check-out as estimated, from logged time', () => {
+    api.saveEntry({ title: 'a', minutes: 300, local_date: '2026-12-14', project: 'P' })
+    api.saveEntry({ title: 'b', minutes: 180, local_date: '2026-12-14', project: 'P' })
+    const r = api.insights('2026-12-01', '2026-12-31')
+    expect(r.daysClosed).toBe(0); expect(r.daysCounted).toBe(1); expect(r.estimatedDays).toBe(1)
+    expect(r.avgPresentPerDayMin).toBe(480); expect(r.coverage).toBeNull()
+  })
+  it("today's open day is not counted", () => {
+    api.saveEntry({ title: 'now', minutes: 60 })
+    expect(api.insights('2020-01-01', '2099-12-31').daysCounted).toBe(0)
+  })
+  it('weekGrid sums per project and day', () => {
+    api.saveEntry({ title: 'a', minutes: 60, local_date: '2026-12-14', project: 'A' })   // Monday
+    api.saveEntry({ title: 'b', minutes: 30, local_date: '2026-12-14', project: 'A' })
+    api.saveEntry({ title: 'c', minutes: 120, local_date: '2026-12-16', project: 'B' })
+    api.saveEntry({ title: 'd', minutes: 45, local_date: '2026-12-16' })
+    const g = api.weekGrid('2026-12-14')
+    expect(g.rows.map(r => r.project)).toEqual(['B', 'A', '(none)'])
+    expect(g.rows.find(r => r.project === 'A')!.cells).toEqual([90, 0, 0, 0, 0, 0, 0])
+    expect(g.dayTotals).toEqual([90, 0, 165, 0, 0, 0, 0]); expect(g.grandTotal).toBe(255)
+    expect(g.workdays).toEqual([true, true, true, true, true, false, false])
+  })
+  it('assigns distinct palette colours and validates setColor', () => {
+    api.saveEntry({ title: 'x', minutes: 1, project: 'P1' }); api.saveEntry({ title: 'y', minutes: 1, project: 'P2' })
+    const [a, b] = api.lists().projects; expect(a.color).toMatch(/^#/); expect(a.color).not.toBe(b.color)
+    expect(() => api.setColor('project', a.id, 'red')).toThrow()
+    expect(api.setColor('project', a.id, '#112233').projects.find((p: any) => p.id === a.id)!.color).toBe('#112233')
+  })
+})
+
+describe('insights weekly numbers', () => {
+  it('average week = average day x workdays per week', () => {
+    api.saveEntry({ title: 'a', minutes: 480, local_date: '2026-12-14' }); api.saveEntry({ title: 'b', minutes: 360, local_date: '2026-12-15' })
+    const r = api.insights('2026-12-01', '2026-12-31')
+    expect(r.avgPresentPerDayMin).toBe(420); expect(r.avgPresentPerWeekMin).toBe(2100)
+  })
+})

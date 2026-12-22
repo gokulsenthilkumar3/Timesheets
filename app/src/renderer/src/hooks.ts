@@ -17,3 +17,15 @@ export const pct = (x: number | null | undefined) => x == null ? '–' : Math.ro
 export const clock = (iso?: string | null) => iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '–'
 export function ymd(d = new Date()) { const p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}` }
 export function daysAgo(n: number) { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d) }
+
+/** minutes -> text the duration parser accepts ("1h30", "45m", "2h"). */
+export function minsToInput(min?: number | null) {
+  if (!min) return ''
+  const h = Math.floor(min / 60), m = Math.round(min % 60)
+  return h && m ? `${h}h${String(m).padStart(2, '0')}` : h ? `${h}h` : `${m}m`
+}
+/** hours with at most 1 decimal, blank for 0 */
+export const h1 = (min: number) => (min ? String(Math.round(min / 6) / 10) : '')
+export const hhmmLocal = (iso?: string | null) => { if (!iso) return ''; const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}` }
+export const fmtDate = (d: string) => new Date(d + 'T00:00').toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })
+export const cmd = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent('ts-cmd', { detail: { name, detail } }))

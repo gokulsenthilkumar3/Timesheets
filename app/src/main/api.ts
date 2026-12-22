@@ -11,18 +11,34 @@ const run = (sql: string, ...p: any[]) => getDb().prepare(sql).run(...p)
 const LOOKUPS = { project: 'project', category: 'category', source: 'source' } as const
 type Lookup = keyof typeof LOOKUPS
 
+export const PALETTE = ['#5aa2ff', '#3ecf8e', '#f5b84b', '#ff7a90', '#b48cff', '#4fd1c5', '#ff9f5a', '#8bc34a', '#e879f9', '#94a3b8']
+const nextColor = (table: 'project' | 'category') => PALETTE[Number(get(`SELECT COUNT(*) c FROM ${table} WHERE color IS NOT NULL`)!.c) % PALETTE.length]
+
 function lookupId(table: Lookup, name?: string | null): number | null {
   const n = name?.trim()
   if (!n) return null
   const r = get(`SELECT id FROM ${table} WHERE name = ?`, n)
   if (r) return r.id
-  return Number(run(`INSERT INTO ${table}(name) VALUES (?)`, n).lastInsertRowid)
+  if (table === 'source') return Number(run('INSERT INTO source(name) VALUES (?)', n).lastInsertRowid)
+  return Number(run(`INSERT INTO ${table}(name,color) VALUES (?,?)`, n, nextColor(table)).lastInsertRowid)
+}
+
+/** Give every project/category without a colour one from the palette (stable order). */
+function ensureColors() {
+  for (const t of ['project', 'category'] as const)
+    for (const r of all(`SELECT id FROM ${t} WHERE color IS NULL ORDER BY id`)) run(`UPDATE ${t} SET color=? WHERE id=?`, nextColor(t), r.id)
+}
+export function setColor(table: 'project' | 'category', id: number, color: string) {
+  if (table !== 'project' && table !== 'category') throw new Error('Bad table')
+  if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Bad colour')
+  run(`UPDATE ${table} SET color=? WHERE id=?`, color, id); return lists()
 }
 
 export function lists() {
+  ensureColors()
   return {
-    projects: all('SELECT id,name,client FROM project WHERE is_archived=0 ORDER BY name'),
-    categories: all('SELECT id,name FROM category WHERE is_archived=0 ORDER BY name'),
+    projects: all('SELECT id,name,client,color FROM project WHERE is_archived=0 ORDER BY name'),
+    categories: all('SELECT id,name,color FROM category WHERE is_archived=0 ORDER BY name'),
     sources: all('SELECT id,name FROM source WHERE is_archived=0 ORDER BY name')
   }
 }
@@ -35,6 +51,14 @@ function ensureDay(date: string): Row {
   if (d) return d
   run('INSERT INTO work_day(local_date) VALUES (?)', date)
   return get('SELECT * FROM work_day WHERE local_date=?', date)!
+}
+
+/** Close open breaks at `at`, never earlier than 1 ms after they started (schema requires end > start). */
+function closeBreaks(dayId: number, at: string) {
+  for (const b of all('SELECT id,start_at FROM day_break WHERE work_day_id=? AND end_at IS NULL', dayId)) {
+    const end = Date.parse(at) > Date.parse(b.start_at) ? at : new Date(Date.parse(b.start_at) + 1).toISOString()
+    run('UPDATE day_break SET end_at=? WHERE id=?', end, b.id)
+  }
 }
 
 export function checkIn(note?: string, at?: string) {
@@ -55,7 +79,7 @@ export function checkOut(summary?: string, mood?: number | null, at?: string) {
     const end = at ?? nowIso()
     // stop running timer and open break first
     stopTimerInternal(end)
-    run('UPDATE day_break SET end_at=? WHERE work_day_id=? AND end_at IS NULL', end, day.id)
+    closeBreaks(day.id, end)
     run('UPDATE work_day SET checkout_at=?, summary_note=COALESCE(?,summary_note), mood=COALESCE(?,mood), checkout_edited=? WHERE id=?',
       end, summary ?? null, mood ?? null, at ? 1 : 0, day.id)
     return today()
@@ -80,13 +104,13 @@ export function startBreak() {
 }
 export function endBreak() {
   const d = ensureDay(localDate())
-  run('UPDATE day_break SET end_at=? WHERE work_day_id=? AND end_at IS NULL', nowIso(), d.id)
+  closeBreaks(d.id, nowIso())
   return today()
 }
 
 export function day(date: string) {
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
-  const entries = all(`SELECT e.*, p.name project, c.name category, s.name source,
+  const entries = all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
         (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
       FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id
       LEFT JOIN source s ON s.id=e.source_id
@@ -178,7 +202,7 @@ export function listEntries(f: Filter = {}) {
     w.push('e.id IN (SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?)')
     p.push(f.q.trim().split(/\s+/).map(t => `"${t.replace(/"/g, '')}"*`).join(' '))
   }
-  return all(`SELECT e.*, p.name project, c.name category, s.name source,
+  return all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
       (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
     FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id LEFT JOIN source s ON s.id=e.source_id
     WHERE ${w.join(' AND ')} ORDER BY e.local_date DESC, COALESCE(e.start_at,e.created_at) DESC LIMIT ?`, ...p, f.limit ?? 500)
@@ -186,35 +210,70 @@ export function listEntries(f: Filter = {}) {
 
 // ---------- insights ----------
 export function insights(from: string, to: string) {
+  const todayStr = localDate()
   const days = all(`SELECT d.*, (SELECT SUM(minutes) FROM entry e WHERE e.work_day_id=d.id AND e.deleted_at IS NULL) logged
                     FROM work_day d WHERE local_date BETWEEN ? AND ? AND day_type IN ('work','wfh','travel') ORDER BY local_date`, from, to)
-  const closed: Row[] = days.filter(d => d.checkin_at && d.checkout_at).map((d): Row => {
-    const br = all('SELECT * FROM day_break WHERE work_day_id=?', d.id)
-    return { ...d, present: presentMinutes(d.checkin_at, d.checkout_at, br as any), logged: d.logged ?? 0 }
-  })
-  const totalPresent = closed.reduce((s, d) => s + d.present, 0)
-  const totalLogged = closed.reduce((s, d) => s + d.logged, 0)
-  const weeks = new Set(closed.map(d => weekStart(d.local_date)))
-  const by = (col: string, join: string) => all(`SELECT COALESCE(x.name,'(none)') name, SUM(e.minutes) minutes, COUNT(*) n
+  // Exact days: checked in AND out. Estimated days: past days with logged time but no check-out (presence := logged time).
+  const counted: Row[] = []
+  for (const d of days) {
+    const logged = d.logged ?? 0
+    if (d.checkin_at && d.checkout_at) {
+      const br = all('SELECT * FROM day_break WHERE work_day_id=?', d.id)
+      counted.push({ ...d, present: presentMinutes(d.checkin_at, d.checkout_at, br as any), logged, estimated: false })
+    } else if (d.local_date < todayStr && logged > 0) counted.push({ ...d, present: logged, logged, estimated: true })
+  }
+  const exact = counted.filter(d => !d.estimated)
+  const sum = (xs: Row[], k: string) => xs.reduce((s, d) => s + d[k], 0)
+  const totalPresent = sum(counted, 'present'), totalLogged = sum(counted, 'logged')
+  const by = (join: string, color: string) => all(`SELECT COALESCE(x.name,'(none)') name, ${color} color, SUM(e.minutes) minutes, COUNT(*) n
       FROM entry e ${join} WHERE e.deleted_at IS NULL AND e.local_date BETWEEN ? AND ? GROUP BY x.id ORDER BY minutes DESC`, from, to)
   const wk = new Map<number, number[]>()
-  for (const d of closed) { const k = (new Date(d.local_date + 'T00:00').getDay() + 6) % 7; wk.set(k, [...(wk.get(k) ?? []), d.present]) }
+  for (const d of counted) { const k = (new Date(d.local_date + 'T00:00').getDay() + 6) % 7; wk.set(k, [...(wk.get(k) ?? []), d.present]) }
   const target = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value ?? 8) * 60
+  // this week vs last week (by logged-or-present minutes of counted days)
+  const thisWk = weekStart(todayStr); const lastWk = weekStart(new Date(new Date(thisWk + 'T00:00').getTime() - 864e5).toISOString().slice(0, 10))
+  // compare like with like: last week only up to the same weekday as today's position in this week
+  const idx = (new Date().getDay() + 6) % 7
+  const lastCut = localDate(new Date(new Date(lastWk + 'T00:00').getTime() + idx * 864e5 + 3600e3))
+  const wkTotal = (w: string, before?: string) => counted.filter(d => weekStart(d.local_date) === w && (!before || d.local_date < before)).reduce((s, d) => s + d.present, 0)
+  const workdaysPerWeek = String(get("SELECT value FROM setting WHERE key='workdays'")?.value ?? '1,2,3,4,5').split(',').filter(Boolean).length
   return {
-    from, to, daysClosed: closed.length, totalPresentMin: totalPresent, totalLoggedMin: totalLogged,
-    avgPresentPerDayMin: closed.length ? totalPresent / closed.length : null,
-    avgPresentPerWeekMin: weeks.size ? totalPresent / weeks.size : null,
-    coverage: coverage(totalLogged, totalPresent), targetMin: target,
-    deltaVsTargetMin: closed.length ? totalPresent - target * closed.length : null,
-    medianStartMin: median(closed.map(d => minutesOfDay(new Date(d.checkin_at)))),
-    medianEndMin: median(closed.map(d => minutesOfDay(new Date(d.checkout_at)))),
+    from, to, daysClosed: exact.length, daysCounted: counted.length, estimatedDays: counted.length - exact.length,
+    totalPresentMin: totalPresent, totalLoggedMin: totalLogged,
+    avgPresentPerDayMin: counted.length ? totalPresent / counted.length : null,
+    avgPresentPerWeekMin: counted.length ? (totalPresent / counted.length) * workdaysPerWeek : null,   // typical full week = avg day x workdays
+    coverage: coverage(sum(exact, 'logged'), sum(exact, 'present')), targetMin: target,
+    deltaVsTargetMin: counted.length ? totalPresent - target * counted.length : null,
+    thisWeekMin: wkTotal(thisWk), lastWeekMin: wkTotal(lastWk, lastCut),
+    medianStartMin: median(exact.map(d => minutesOfDay(new Date(d.checkin_at)))),
+    medianEndMin: median(exact.map(d => minutesOfDay(new Date(d.checkout_at)))),
     byWeekday: [0, 1, 2, 3, 4, 5, 6].map(k => ({ weekday: k, avgMin: wk.get(k) ? wk.get(k)!.reduce((a, b) => a + b, 0) / wk.get(k)!.length : null })),
-    byProject: by('project', 'LEFT JOIN project x ON x.id=e.project_id'),
-    byCategory: by('category', 'LEFT JOIN category x ON x.id=e.category_id'),
-    bySource: by('source', 'LEFT JOIN source x ON x.id=e.source_id'),
-    daily: closed.map(d => ({ date: d.local_date, presentMin: d.present, loggedMin: d.logged })),
+    byProject: by('LEFT JOIN project x ON x.id=e.project_id', 'x.color'),
+    byCategory: by('LEFT JOIN category x ON x.id=e.category_id', 'x.color'),
+    bySource: by('LEFT JOIN source x ON x.id=e.source_id', 'NULL'),
+    daily: counted.map(d => ({ date: d.local_date, presentMin: d.present, loggedMin: d.logged, estimated: d.estimated })),
     missingDays: missingDays(from, to)
   }
+}
+
+/** Week grid: rows = projects, columns = 7 days starting at `start` (a Monday). */
+export function weekGrid(start: string) {
+  const dates: string[] = []
+  for (let i = 0; i < 7; i++) { const d = new Date(start + 'T00:00'); d.setDate(d.getDate() + i); dates.push(localDate(d)) }
+  const raw = all(`SELECT p.id pid, COALESCE(p.name,'(none)') project, p.color color, e.local_date d, SUM(e.minutes) m
+      FROM entry e LEFT JOIN project p ON p.id=e.project_id
+      WHERE e.deleted_at IS NULL AND e.local_date BETWEEN ? AND ? GROUP BY p.id, e.local_date`, dates[0], dates[6])
+  const rows = new Map<string, { project: string; color: string | null; cells: number[]; total: number }>()
+  for (const r of raw) {
+    const row = rows.get(r.project) ?? { project: r.project, color: r.color, cells: Array(7).fill(0), total: 0 }
+    row.cells[dates.indexOf(r.d)] += r.m; row.total += r.m; rows.set(r.project, row)
+  }
+  const list = [...rows.values()].sort((a, b) => b.total - a.total)
+  const dayTotals = dates.map((_, i) => list.reduce((s, r) => s + r.cells[i], 0))
+  const target = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value ?? 8) * 60
+  const wd = String(get("SELECT value FROM setting WHERE key='workdays'")?.value ?? '1,2,3,4,5').split(',').map(Number)
+  return { start, dates, rows: list, dayTotals, grandTotal: dayTotals.reduce((a, b) => a + b, 0), targetMin: target,
+           workdays: dates.map(d => wd.includes(new Date(d + 'T00:00').getDay() || 7)) }
 }
 
 /** Workdays in range (not future) with no check-in and no entries. */
@@ -259,7 +318,7 @@ export const listReviews = () => all('SELECT * FROM review_note ORDER BY period 
 export function reportMarkdown(from: string, to: string): string {
   const ins = insights(from, to); const h = (m: number | null) => m == null ? '-' : (m / 60).toFixed(1) + ' h'
   const L: string[] = [`# Work summary ${from} to ${to}`, '',
-    `- Days worked (closed): **${ins.daysClosed}**`, `- Average present: **${h(ins.avgPresentPerDayMin)}/day**, **${h(ins.avgPresentPerWeekMin)}/week**`,
+    `- Days counted: **${ins.daysCounted}**${ins.estimatedDays ? ` (${ins.estimatedDays} estimated from logged time, no check-out)` : ''}`, `- Average present: **${h(ins.avgPresentPerDayMin)}/day**, **${h(ins.avgPresentPerWeekMin)}/week**`,
     `- Total logged: ${h(ins.totalLoggedMin)} of ${h(ins.totalPresentMin)} present (coverage ${ins.coverage == null ? '-' : Math.round(ins.coverage * 100) + '%'})`, '']
   for (const [t, rows] of [['By project', ins.byProject], ['By category', ins.byCategory], ['By source', ins.bySource]] as const) {
     L.push(`## ${t}`, '', '| Name | Hours | Entries |', '|---|---|---|', ...rows.map(r => `| ${r.name} | ${(r.minutes / 60).toFixed(1)} | ${r.n} |`), '')

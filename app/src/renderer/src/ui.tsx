@@ -1,0 +1,69 @@
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+
+// ---------- icons (stroke icons, 24px grid) ----------
+const P: Record<string, string> = {
+  check: 'M20 6 9 17l-5-5', play: 'M6 4l14 8-14 8z', stop: 'M6 6h12v12H6z', plus: 'M12 5v14M5 12h14', x: 'M18 6 6 18M6 6l12 12',
+  coffee: 'M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v3M10 2v3M14 2v3',
+  star: 'm12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z',
+  trash: 'M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14', edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2',
+  calendar: 'M3 5h18v16H3zM3 10h18M8 3v4M16 3v4', chart: 'M4 20V10M10 20V4M16 20v-8M22 20H2',
+  trophy: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4M17 6h4v2a4 4 0 0 1-4 4',
+  book: 'M4 4h12a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4zM4 16a4 4 0 0 1 4-4h12', file: 'M14 3H6v18h12V7zM14 3v4h4',
+  cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1',
+  lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
+  moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', home: 'M3 11 12 3l9 8v10H3z', chevL: 'm15 18-6-6 6-6', chevR: 'm9 18 6-6-6-6',
+  cmd: 'M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z', list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  more: 'M12 12h.01M5 12h.01M19 12h.01', alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'
+}
+export function Icon({ name, size = 16, fill = false }: { name: keyof typeof P | string; size?: number; fill?: boolean }) {
+  return <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill={fill ? 'currentColor' : 'none'} stroke="currentColor"
+    strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[name] ?? ''} /></svg>
+}
+
+// ---------- toasts ----------
+interface ToastOpts { undo?: () => void; kind?: 'ok' | 'bad' | 'info' }
+type ToastFn = (msg: string, opts?: ToastOpts) => void
+const ToastCtx = createContext<ToastFn>(() => {})
+export const useToast = () => useContext(ToastCtx)
+
+export function ToastProvider({ children }: { children: ReactNode }) {
+  const [items, setItems] = useState<{ id: number; msg: string; opts?: ToastOpts }[]>([])
+  const id = useRef(0)
+  const dismiss = (i: number) => setItems(x => x.filter(t => t.id !== i))
+  const toast = useCallback<ToastFn>((msg, opts) => {
+    const i = ++id.current; setItems(x => [...x.slice(-3), { id: i, msg, opts }])
+    setTimeout(() => dismiss(i), opts?.undo ? 7000 : 3500)
+  }, [])
+  return (<ToastCtx.Provider value={toast}>{children}
+    <div className="toasts" role="status" aria-live="polite">
+      {items.map(t => <div key={t.id} className={'toast ' + (t.opts?.kind ?? '')}>
+        <span>{t.msg}</span>
+        {t.opts?.undo && <button className="link" onClick={() => { t.opts!.undo!(); dismiss(t.id) }}><Icon name="undo" size={13} /> Undo</button>}
+        <button className="iconbtn" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="x" size={13} /></button>
+      </div>)}
+    </div></ToastCtx.Provider>)
+}
+
+// ---------- modal ----------
+export function Modal({ title, onClose, children, width = 620 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose])
+  return (
+    <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
+        <div className="row" style={{ marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17 }}>{title}</h2>
+          <button className="iconbtn right" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
+        {children}
+      </div></div>)
+}
+
+// ---------- small pieces ----------
+export function Chips<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
+  return <div className="chips" role="group">{options.map(o => <button key={String(o.v)} className={'chip' + (o.v === value ? ' on' : '')} aria-pressed={o.v === value} onClick={() => onChange(o.v)}>{o.label}</button>)}</div>
+}
+export const Dot = ({ color, size = 9 }: { color?: string | null; size?: number }) =>
+  <i className="cdot" style={{ width: size, height: size, background: color || 'var(--mute)' }} />
+export function Empty({ icon, title, hint }: { icon: string; title: string; hint?: string }) {
+  return <div className="empty"><Icon name={icon} size={26} /><b>{title}</b>{hint && <span>{hint}</span>}</div>
+}
