@@ -140,3 +140,23 @@ Key service rules: all writes in transactions; timer start stops the running one
 
 ## 13. Decisions I made (change any)
 Electron + React + TS + SQLite; local-only; three-hours model (present/logged/coverage); impact + star on entries; reminders stored as DB rules; start with desktop Windows only.
+
+## 14. Voice dictation (added)
+**Goal:** log by speaking, without breaking the "private, nothing leaves the PC" promise.
+
+| Decision | Choice | Why |
+|---|---|---|
+| Engine | Whisper (OpenAI weights, ONNX, 8-bit) via `@huggingface/transformers` + `onnxruntime-node`, CPU | runs in Electron 45 with no compiler, no Python, no cloud; measured below |
+| Where | worker thread in the main process (`voiceWorker.ts`), idle-terminated after 3 min | keeps the UI responsive, frees model memory |
+| Models | `tiny.en` 41 MB, `base.en` 77 MB (default); user downloads on demand | keeps the installer at 145 MB (was 122 MB); no network without a click |
+| Audio | MediaRecorder in the renderer, decoded to 16 kHz mono floats, sent over IPC, never written to disk | privacy; verified: no audio file exists in the profile after use |
+| Network | the download worker is the only one allowed remote access; the transcription worker has `allowRemoteModels=false` | cannot call out even by accident |
+| Permissions | `media` granted for this app's own pages and audio only; camera, screen, location, clipboard-read denied | verified without any test override flag |
+| Silence | peak < 0.01 or RMS < 0.002 is not sent to the model; known filler outputs ("Thank you.", "[BLANK_AUDIO]") are dropped | Whisper invents text for silence |
+| Quiet mics | auto-gain up to 8x before transcription | tiny/base degrade on low-level audio |
+| Form filling | `core/spoken.ts` (unit-tested): spoken duration ("an hour and a half", "45 minutes", "two hours"), project name match, long note -> title + details | a sentence replaces three fields |
+| Accuracy fixes | Settings "words it gets wrong" (`heard = write this`), applied after transcription | proper nouns ("EverGreen") are the weak spot |
+
+**Measured (this PC, CPU only, synthetic Windows TTS voice, so real speech will differ):** model load 1.8 s; 3.8-8 s clips transcribe in 1.4-2.6 s (tiny) and 2.2-2.6 s (base). Both got every number and the sentence right; "EverGreen" was heard as "forever green" (fixed by the vocabulary list); base heard "pull request" as "poll request" once. Dictation is therefore a fast first draft that the form shows for review before saving, never saved silently.
+
+**Not done / limits:** English only (`.en` models); no real human voices or accents tested; no GPU path; no push-to-talk hotkey outside the app window; not tested with a Bluetooth headset or with several microphones.

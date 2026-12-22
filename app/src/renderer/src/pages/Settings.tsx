@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { call, useData } from '../hooks'
 import { Chips, Dot, Icon, useToast } from '../ui'
 import { getThemePref, setThemePref, ThemePref } from '../theme'
+import type { VoiceStatus } from '../global'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const KINDS: Record<string, string> = { checkin: 'Check-in reminder', checkout: 'Check-out reminder', log_nudge: 'Nudge to log', timer_running: 'Timer still running', weekly_review: 'Weekly review', idle: 'Idle', break_over: 'Break over', custom: 'Custom' }
@@ -21,6 +22,9 @@ export function Settings() {
   const [lists, reloadLists] = useData<any>('lists'); const [theme, setTheme] = useState<ThemePref>(getThemePref())
   const [sec, setSec] = useState({ hasPin: false, cur: '', next: '', next2: '', msg: '' })
   const [np, setNp] = useState({ project: '', category: '', source: '' })
+  const [vs, setVs] = useState<VoiceStatus | null>(null); const [dl, setDl] = useState<{ name: string; pct: number } | null>(null)
+  useEffect(() => { window.ts.voice.status().then(setVs); return window.ts.voice.onProgress(p => setDl({ name: p.name, pct: p.pct })) }, [])
+  const vErr = (e: any) => toast(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
   const refreshSec = () => window.ts.lockState().then(x => setSec(p => ({ ...p, hasPin: x.hasPin })))
   useEffect(() => { call('getSettings').then(setS); call('listReminders').then(setRem); window.ts.getAutostart().then(setAuto); refreshSec() }, [])
   const put = (k: string, v: string) => { setS(p => ({ ...p, [k]: v })); call('setSetting', k, v) }
@@ -28,7 +32,7 @@ export function Settings() {
   const saveRem = (r: any) => call('saveReminder', r).then(x => { setRem(x); toast('Reminder saved', { kind: 'ok' }) })
 
   return (<><div className="pagehead"><h1>Settings</h1></div>
-    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags']].map(([k, l]) =>
+    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags']].map(([k, l]) =>
       <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
     {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
@@ -48,6 +52,24 @@ export function Settings() {
         {r.interval_min !== null && <label style={{ width: 120 }}>Every (min)<input type="number" min={5} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} /></label>}
         <label>Days<DayPicker value={r.weekdays} onChange={v => upd(r.id, { weekdays: v })} /></label>
         <button className="btn right" onClick={() => saveRem(r)}>Save</button></div></div>)}
+
+    {tab === 'voice' && <div className="card">
+      <p style={{ marginTop: 0 }}>Click the <Icon name="mic" size={14} /> next to a title or details field (or press <kbd>Ctrl</kbd>+<kbd>M</kbd>) and speak.
+        Speech is turned into text <b>on this PC</b> by a Whisper model. The audio is never saved and never sent anywhere; only the text is kept.</p>
+      <p className="mute small">Downloading a model is the only time this feature uses the internet (one request to huggingface.co, started by the button below). After that it works fully offline.
+        Say a duration and a project in the sentence (“Code review for Tracker, 45 minutes”) and the form fills them in.</p>
+      {vs?.models.map(m => { const on = vs.selected === m.name && m.installed; const busyDl = dl?.name === m.name && dl.pct < 100 && vs.busy !== null || (dl?.name === m.name && dl.pct > 0 && dl.pct < 100)
+        return <div className="row" key={m.name} style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
+          <div style={{ minWidth: 220 }}><b>{m.name === 'base.en' ? 'Base (English)' : 'Tiny (English)'}</b> <span className="mute small">· {m.mb} MB · {m.note}</span></div>
+          {m.installed ? <>
+            {on ? <span className="pill ok">In use</span> : <button className="btn" onClick={() => call('setSetting', 'voice_model', m.name).then(() => window.ts.voice.status().then(setVs))}>Use this one</button>}
+            <button className="btn ghost" onClick={() => window.ts.voice.remove(m.name).then(x => { setVs(x); toast('Model removed') }).catch(vErr)}>Remove</button></>
+            : busyDl ? <span role="status" className="row"><span className="bar" style={{ width: 160 }}><i style={{ width: dl!.pct + '%' }} /></span> Downloading… {dl!.pct}%</span>
+            : <button className="btn pri" onClick={() => { setDl({ name: m.name, pct: 0 }); window.ts.voice.install(m.name).then(x => { setVs(x); setDl(null); toast(`${m.name} ready. Try the mic on Today.`, { kind: 'ok' }) }).catch(e => { setDl(null); vErr(e) }) }}>Download ({m.mb} MB)</button>}
+        </div>})}
+      <label style={{ marginTop: 14 }}>Words it gets wrong (one per line, <code>heard = write this</code>)
+        <textarea rows={4} value={s.voice_vocab ?? ''} onChange={e => put('voice_vocab', e.target.value)} placeholder={'forever green = EverGreen\nazure dev ops = Azure DevOps'} /></label>
+      <p className="mute small" style={{ marginBottom: 0 }}>Needs microphone access: Windows Settings → Privacy &amp; security → Microphone → “Let desktop apps access your microphone”.</p></div>}
 
     {tab === 'security' && <div className="card">
       <p className="mute" style={{ marginTop: 0 }}>{sec.hasPin ? 'PIN lock is ON: the app locks at start, when Windows locks, and after being hidden in the tray.' : 'No PIN set.'} It stops other people using the app on this PC. The database file itself is not encrypted (use BitLocker for that).</p>

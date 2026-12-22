@@ -1,4 +1,5 @@
 export {}
+export interface VoiceStatus { selected: string; busy: string | null; models: { name: string; mb: number; note: string; installed: boolean }[] }
 declare global {
   interface Window {
     ts: {
@@ -16,6 +17,13 @@ declare global {
       setPin: (n: string, cur?: string) => Promise<{ ok: boolean; error?: string }>
       removePin: (cur: string) => Promise<{ ok: boolean; error?: string }>
       setLockAfter: (min: number) => Promise<boolean>
+      voice: {
+        status: () => Promise<VoiceStatus>
+        install: (name: string) => Promise<VoiceStatus>
+        remove: (name: string) => Promise<VoiceStatus>
+        transcribe: (samples: Float32Array) => Promise<{ text: string; silent?: boolean; ms: number }>
+        onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => () => void
+      }
       onLockChanged: (cb: (l: boolean) => void) => () => void
       onChanged: (cb: () => void) => () => void
       onNavigate: (cb: (p: string) => void) => () => void

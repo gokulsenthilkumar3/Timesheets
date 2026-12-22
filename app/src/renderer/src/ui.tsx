@@ -15,6 +15,7 @@ const P: Record<string, string> = {
   moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7',
   grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', home: 'M3 11 12 3l9 8v10H3z', chevL: 'm15 18-6-6 6-6', chevR: 'm9 18 6-6-6-6',
   cmd: 'M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z', list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  mic: 'M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM19 11a7 7 0 0 1-14 0M12 18v4M8 22h8',
   more: 'M12 12h.01M5 12h.01M19 12h.01', alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'
 }
 export function Icon({ name, size = 16, fill = false }: { name: keyof typeof P | string; size?: number; fill?: boolean }) {

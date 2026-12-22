@@ -20,6 +20,13 @@ contextBridge.exposeInMainWorld('ts', {
   setPin: (n: string, cur?: string) => ipcRenderer.invoke('lock:set', n, cur),
   removePin: (cur: string) => ipcRenderer.invoke('lock:remove', cur),
   setLockAfter: (min: number) => ipcRenderer.invoke('lock:setAfter', min),
+  voice: {
+    status: () => ipcRenderer.invoke('voice:status'),
+    install: (name: string) => ipcRenderer.invoke('voice:install', name),
+    remove: (name: string) => ipcRenderer.invoke('voice:remove', name),
+    transcribe: (samples: Float32Array) => ipcRenderer.invoke('voice:transcribe', samples),
+    onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => on('voice-progress', cb)
+  },
   onLockChanged: (cb: (l: boolean) => void) => on('lock-changed', cb),
   onChanged: (cb: () => void) => on('changed', cb),
   onNavigate: (cb: (p: string) => void) => on('navigate', cb),

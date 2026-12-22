@@ -48,6 +48,7 @@ export function App() {
   const commands = useMemo<Command[]>(() => [
     ...PAGES.map(([k, label, ic]) => ({ id: 'go-' + k, label: `Go to ${label}`, icon: ic, run: () => setPage(k) })),
     { id: 'new', label: 'New entry', icon: 'plus', hint: 'N', run: () => go('today', 'ts-focus-quicklog') },
+    { id: 'dictate', label: 'Dictate an entry (voice)', icon: 'mic', hint: 'Ctrl M', run: () => go('today', 'ts-dictate') },
     { id: 'in', label: 'Check in', icon: 'play', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
     { id: 'out', label: 'Check out…', icon: 'check', run: () => setCheckout(true) },
     { id: 'brk', label: 'Start / end break', icon: 'coffee', run: async () => { const t = await call('today'); await call(t.onBreak ? 'endBreak' : 'startBreak') } },

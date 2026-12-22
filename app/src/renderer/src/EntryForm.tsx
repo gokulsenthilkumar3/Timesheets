@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { parseDuration } from '../../core/time'
+import { interpretSpoken } from '../../core/spoken'
 import { call, useData, ymd, minsToInput, hhmmLocal, hm } from './hooks'
 import { Icon, useToast } from './ui'
+import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; details?: string | null; impact?: string | null; project?: string | null
   category?: string | null; source?: string | null; external_ref?: string | null; is_achievement?: number | boolean; local_date?: string
@@ -35,6 +37,22 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   useEffect(() => { if (!compact) return; const h = () => titleRef.current?.focus(); window.addEventListener('ts-focus-quicklog', h); return () => window.removeEventListener('ts-focus-quicklog', h) }, [compact])
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v }))
 
+  // Voice: the title mic fills title (+ duration, project and details when they are spoken); the details mic just appends.
+  const dTitle = useDictation(text => {
+    const r = interpretSpoken(text, (lists?.projects ?? []).map((p: any) => p.name))
+    const got: string[] = []
+    setF(p => ({ ...p,
+      title: p.title.trim() ? `${p.title.trim()} ${r.title}` : r.title,
+      dur: !p.dur && r.minutes ? (got.push(hm(r.minutes)), minsToInput(r.minutes)) : p.dur,
+      project: !p.project && r.project ? (got.push(r.project), r.project) : p.project,
+      details: r.details ? (got.push('details'), p.details ? `${p.details}\n${r.details}` : r.details) : p.details }))
+    if (r.details) setOpen(true)
+    toast(`Heard: “${text.length > 90 ? text.slice(0, 90) + '…' : text}”${got.length ? ' · filled ' + got.join(', ') : ''}`, { kind: 'info' })
+    titleRef.current?.focus()
+  })
+  const dDet = useDictation(text => { setF(p => ({ ...p, details: p.details ? `${p.details}\n${text}` : text })); toast('Added to details', { kind: 'info' }) })
+  useEffect(() => { const h = () => dTitle.toggle(); window.addEventListener('ts-dictate', h); return () => window.removeEventListener('ts-dictate', h) })
+
   function payload(minutes?: number) {
     let start_at: string | null = null, end_at: string | null = null
     if (running) { start_at = initial!.start_at!; end_at = null }
@@ -60,6 +78,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     try { await call('startTimer', payload()); remember(); toast('Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { fail(e.message) }
   }
   const onKey = (e: React.KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); (e.target instanceof HTMLTextAreaElement ? dDet : dTitle).toggle(); return }
     if (e.key !== 'Enter') return
     const ta = e.target instanceof HTMLTextAreaElement
     if (ta && !e.ctrlKey) return
@@ -75,7 +94,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     <label>Start time (optional)<input type="time" value={f.start} onChange={e => set('start', e.target.value)} /></label>
     <label>Ticket / ref<input value={f.ref} onChange={e => set('ref', e.target.value)} placeholder="AB#1234" /></label>
     <label>Tags (comma separated)<input value={f.tags} onChange={e => set('tags', e.target.value)} /></label>
-    <label className="full">Details<textarea rows={3} value={f.details} onChange={e => set('details', e.target.value)} /></label>
+    <div className="micwrap full"><label>Details<textarea rows={3} value={f.details} onChange={e => set('details', e.target.value)} /></label><MicButton d={dDet} label="Dictate details" /></div>
   </>
 
   return (
@@ -83,7 +102,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
       {opt('dl-p', lists?.projects)}{opt('dl-c', lists?.categories)}{opt('dl-s', lists?.sources)}
       {compact ? (
         <div className="qlog">
-          <label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
+          <div className="micwrap"><label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label><MicButton d={dTitle} /></div>
           <label>Duration<input ref={durRef} {...a11y('dur')} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m" /></label>
           <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
           <div className="row" style={{ flexWrap: 'nowrap' }}>
@@ -92,13 +111,14 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
         </div>
       ) : (
         <div className="grid">
-          <label className="full">What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
+          <div className="micwrap full"><label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label><MicButton d={dTitle} /></div>
           <label>{running ? 'Duration (timer running)' : 'Duration'}<input ref={durRef} {...a11y('dur')} disabled={running} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m · 90" /></label>
           <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
           {details}
         </div>
       )}
       {compact && open && <div className="grid" style={{ marginTop: 10 }}>{details}</div>}
+      <DictationStatus d={dTitle} /><DictationStatus d={dDet} />
       {err && <div id="entry-err" role="alert" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
       <div className="row" style={{ marginTop: 10 }}>
         {!compact && <button className="btn pri" onClick={save}>{edit ? 'Save changes' : <><Icon name="plus" /> Log it</>}</button>}

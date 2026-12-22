@@ -1,10 +1,11 @@
-import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell } from 'electron'
+import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell, session } from 'electron'
 import { join } from 'node:path'
 import { writeFileSync, readFileSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs'
 import { openDb, dbPath, getDb } from './db'
 import * as api from './api'
 import { tick } from './scheduler'
 import * as lock from './lock'
+import * as voice from './voice'
 import icon from '../../resources/icon.png?asset'
 
 let win: BrowserWindow | null = null
@@ -126,11 +127,28 @@ function registerIpc() {
   })))
   ipcMain.handle('quick:close', () => { quick?.hide() })
   ipcMain.handle('autostart:set', (_e, on: boolean) => { app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin })
+  // ---- voice dictation: local Whisper. Audio arrives as 16 kHz samples, is transcribed in a worker and discarded; only text returns.
+  ipcMain.handle('voice:status', guard(() => voice.status(api.getSettings().voice_model)))
+  ipcMain.handle('voice:install', guard(async (e, name: string) => {
+    if (!voice.isModel(name)) throw new Error('Unknown model')
+    await voice.install(name, (pct, file) => e.sender.send('voice-progress', { name, pct, file }))
+    api.setSetting('voice_model', name); return voice.status(name)
+  }))
+  ipcMain.handle('voice:remove', guard((_e, name: string) => { if (!voice.isModel(name)) throw new Error('Unknown model'); voice.remove(name); return voice.status(api.getSettings().voice_model) }))
+  ipcMain.handle('voice:transcribe', guard((_e, samples: unknown) => {
+    const s = api.getSettings(); const m = voice.isModel(s.voice_model) ? s.voice_model : 'base.en'
+    return voice.transcribe(samples, m, s.voice_vocab ?? '')
+  }))
   ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin)
 }
 
 app.whenReady().then(() => {
   app.setAppUserModelId('com.personal.timesheets')
+  // Microphone: allowed for this app's own pages only, audio only (never camera/screen); every other permission is denied.
+  const own = (u: string) => u.startsWith('file://') || (!!process.env['ELECTRON_RENDERER_URL'] && u.startsWith(process.env['ELECTRON_RENDERER_URL']))
+  const audioOnly = (d: any) => !d?.mediaTypes || (d.mediaTypes.length > 0 && d.mediaTypes.every((t: string) => t === 'audio'))
+  session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === 'media' && own(wc.getURL()) && audioOnly(d)))
+  session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => perm === 'media' && own(origin || wc?.getURL() || '') && audioOnly(d))
   openDb(dbPath())
   lock.initLock(); lock.onLockChange(l => { broadcast('lock-changed', l); ipcMain.emit('tray:refresh') })
   registerIpc()

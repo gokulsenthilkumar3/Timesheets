@@ -25,6 +25,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -37,7 +38,14 @@
     },
     "files": [
       "out/**/*",
-      "package.json"
+      "package.json",
+      "!node_modules/onnxruntime-web/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/{linux,darwin}/**",
+      "!node_modules/onnxruntime-node/bin/napi-v6/win32/arm64/**",
+      "!node_modules/@img/sharp-wasm32/**",
+      "!node_modules/@huggingface/transformers/dist/transformers.web*",
+      "!node_modules/@huggingface/transformers/dist/*.min.*",
+      "!node_modules/@huggingface/transformers/dist/ort-wasm*"
     ],
     "asar": true,
     "win": {
@@ -55,6 +63,14 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false
-    }
+    },
+    "asarUnpack": [
+      "out/main/voiceWorker.js",
+      "node_modules/@huggingface/**",
+      "node_modules/onnxruntime-node/**",
+      "node_modules/onnxruntime-common/**",
+      "node_modules/sharp/**",
+      "node_modules/@img/**"
+    ]
   }
 }
