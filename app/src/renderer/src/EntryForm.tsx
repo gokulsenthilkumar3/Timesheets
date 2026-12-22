@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { parseDurationSec, parseClock, fmtClockSec, atLocal, fmtDur, durToInput } from '../../core/time'
 import { interpretSpoken } from '../../core/spoken'
 import { call, useData, ymd, secOfDayLocal, hm } from './hooks'
-import { Icon, TimeInput, useToast } from './ui'
+import { DirtyCtx, Icon, TimeInput, useToast } from './ui'
 import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; seconds?: number; series_days?: number; running_since?: string | null; presetSession?: { date: string; start: string; end: string }; details?: string | null; impact?: string | null; project?: string | null
@@ -18,7 +18,9 @@ let rowKey = 0
 const newRow = (date: string, start = '', end = ''): Row => ({ key: 'r' + ++rowKey, date, start, end })
 const sec = (t: string) => (t ? parseClock(t) : null)
 /** Length of a row in seconds, or null while it is incomplete / backwards. */
-const rowSecs = (r: Row): number | null => { const a = sec(r.start), b = sec(r.end); return a != null && b != null && b > a ? b - a : null }
+const wrap = (a: number, b: number) => (b > a ? b - a : b + 86400 - a)     // an end earlier than the start means it ended after midnight
+const rowSecs = (r: Row): number | null => { const a = sec(r.start), b = sec(r.end); return a != null && b != null && a !== b ? wrap(a, b) : null }
+const nextDay = (d: string) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + 1); return ymd(x) }
 
 /**
  * compact = the slim quick-log bar (title, duration, project + Log / Start timer, details collapsed).
@@ -36,12 +38,13 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     project: initial?.project ?? last.project ?? '', category: initial?.category ?? last.category ?? '', source: initial?.source ?? last.source ?? '',
     ref: initial?.external_ref ?? '', star: !!initial?.is_achievement, date: initial?.local_date ?? ymd(), tags: initial?.tags ?? ''
   })
+  const loadedRef = useRef(false)
   const [sessions, setSessions] = useState<Row[]>(() => initial?.presetSession ? [newRow(initial.presetSession.date, initial.presetSession.start, initial.presetSession.end)] : [])
   // an existing entry: load ALL of its task's sessions (it may continue on other days)
   useEffect(() => {
     if (!initial?.id) return; let on = true
-    call<any[]>('entrySessions', initial.id).then(ss => { if (on) setSessions(ss.map(x => ({ key: 'r' + ++rowKey, date: ymd(new Date(x.start_at)),
-      start: fmtClockSec(secOfDayLocal(x.start_at)), end: x.end_at ? fmtClockSec(secOfDayLocal(x.end_at)) : '', running: !x.end_at }))) }).catch(() => {})
+    call<any[]>('entrySessions', initial.id).then(ss => { if (on) { loadedRef.current = true; setSessions(ss.map(x => ({ key: 'r' + ++rowKey, date: ymd(new Date(x.start_at)),
+      start: fmtClockSec(secOfDayLocal(x.start_at)), end: x.end_at ? fmtClockSec(secOfDayLocal(x.end_at)) : '', running: !x.end_at }))) } }).catch(() => {})
     return () => { on = false }
   }, [initial?.id])
   const [err, setErr] = useState(''); const [bad, setBad] = useState<'title' | 'dur' | null>(null); const [open, setOpen] = useState(!compact)
@@ -80,11 +83,11 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   const s0 = sessions[0]
   const onStart = (v: string) => {
     patch0({ start: v }); const a = sec(v), b = sec(s0?.end ?? ''), d = parseDurationSec(f.dur)
-    if (a != null && b != null && b > a) set('dur', durToInput(b - a))
-    else if (a != null && !b && d > 0 && a + d < 86400) patch0({ start: v, end: fmtClockSec(a + d) })
+    if (a != null && b != null && a !== b) set('dur', durToInput(wrap(a, b)))
+    else if (a != null && !b && d > 0 && d < 86400) patch0({ start: v, end: fmtClockSec((a + d) % 86400) })
   }
-  const onEnd = (v: string) => { patch0({ end: v }); const a = sec(s0?.start ?? ''), b = sec(v); if (a != null && b != null && b > a) set('dur', durToInput(b - a)) }
-  const onDur = (v: string) => { set('dur', v); const d = parseDurationSec(v), a = sec(s0?.start ?? ''); if (a != null && d > 0 && a + d < 86400) patch0({ end: fmtClockSec(a + d) }) }
+  const onEnd = (v: string) => { patch0({ end: v }); const a = sec(s0?.start ?? ''), b = sec(v); if (a != null && b != null && a !== b) set('dur', durToInput(wrap(a, b))) }
+  const onDur = (v: string) => { set('dur', v); const d = parseDurationSec(v), a = sec(s0?.start ?? ''); if (a != null && d > 0 && d < 86400) patch0({ end: fmtClockSec((a + d) % 86400) }) }
   const preset = (p: string) => onDur(p)
 
   /** Turn the session rows into what the backend stores; null (and an error shown) if something is wrong. */
@@ -95,8 +98,8 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
       if (a == null) { fail('A session needs a start time in 24-hour format, e.g. 14:00 or 14:00:30.'); return null }
       if (r.running) { out.push({ start_at: atLocal(date, a).toISOString(), end_at: null }); continue }
       if (b == null) { fail('A session needs an end time (or enter a duration after the start).'); return null }
-      if (b <= a) { fail('A session must end after it starts. For overnight work add a second session on the next day.'); return null }
-      out.push({ start_at: atLocal(date, a).toISOString(), end_at: atLocal(date, b).toISOString() })
+      if (b === a) { fail('Start and end are the same time. Change one of them.'); return null }
+      out.push({ start_at: atLocal(date, a).toISOString(), end_at: atLocal(b < a ? nextDay(date) : date, b).toISOString() })     // end before start = after midnight
     }
     return out
   }
@@ -123,6 +126,11 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     setErr(''); setBad(null); if (!f.title.trim()) return fail('What are you starting? Add a short title.', 'title')
     try { await call('startTimer', { ...payload(0, []), sessions: undefined, id: undefined }); remember(); toast('Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { fail(e.message) }
   }
+  // unsaved-changes guard for the dialog this form sits in
+  const setDirty = useContext(DirtyCtx); const base = useRef<string | null>(null)
+  const snap = JSON.stringify([f, sessions.map(({ key, ...r }) => r)])
+  useEffect(() => { if (base.current === null && (!edit || loadedRef.current)) base.current = snap })
+  useEffect(() => { if (base.current !== null) setDirty(snap !== base.current) }, [snap])
   const saveRef = useRef(save), timerRef = useRef(startTimer); saveRef.current = save; timerRef.current = startTimer
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); (e.target instanceof HTMLTextAreaElement ? dDet : dTitle).toggle(); return }
@@ -172,7 +180,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
               <TimeInput value={r.start} onChange={v => upd(r.key, { start: v })} aria-label="Session start, 24-hour" />
               <span aria-hidden="true" className="mute">→</span>
               <TimeInput value={r.end} onChange={v => upd(r.key, { end: v })} disabled={r.running} placeholder={r.running ? 'running' : undefined} aria-label="Session end, 24-hour" />
-              <span className="mute srdur">{r.running ? 'running' : n != null ? fmtDur(n) : r.start || r.end ? '…' : ''}</span>
+              <span className="mute srdur">{r.running ? 'running' : n != null ? fmtDur(n) + ((sec(r.end) ?? 0) < (sec(r.start) ?? 0) ? ' (+1 day)' : '') : r.start || r.end ? '…' : ''}</span>
               <button type="button" className="iconbtn danger" aria-label="Remove session" title="Remove session" onClick={() => setSessions(prev => prev.filter(x => x.key !== r.key))}><Icon name="x" size={14} /></button></div> })}
             <button type="button" className="btn" onClick={addRow}><Icon name="plus" /> Add session</button>
           </div>

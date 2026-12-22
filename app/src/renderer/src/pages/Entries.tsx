@@ -16,12 +16,14 @@ export function Entries() {
   const [lists] = useData<any>('lists')
   const [edit, setEdit] = useState<any>(null); const [adding, setAdding] = useState(false)
   const search = useRef<HTMLInputElement>(null)
+  const PAGE = 150; const [shown, setShown] = useState(PAGE)
+  useEffect(() => setShown(PAGE), [preset, f])
   useEffect(() => { const h = () => search.current?.focus(); window.addEventListener('ts-focus-search', h); return () => window.removeEventListener('ts-focus-search', h) }, [])
   const set = (k: string, v: any) => setF(p => ({ ...p, [k]: v }))
   const total = rows?.reduce((s, e) => s + e.minutes, 0) ?? 0
   const sel = (k: 'project' | 'category' | 'source', label: string, items?: any[]) =>
     <select aria-label={label} value={f[k]} onChange={e => set(k, e.target.value)} style={{ width: 150 }}><option value="">{label}</option>{items?.map(i => <option key={i.id}>{i.name}</option>)}</select>
-  const days: Record<string, any[]> = {}; rows?.forEach(e => (days[e.local_date] ??= []).push(e))
+  const days: Record<string, any[]> = {}; rows?.slice(0, shown).forEach(e => (days[e.local_date] ??= []).push(e))
   return (<>
     <div className="pagehead"><h1>Entries</h1><span className="sub">{rows?.length ?? 0} entries · {hm(total)}</span>
       <button className="btn pri right" onClick={() => setAdding(true)}><Icon name="plus" /> Add entry</button></div>
@@ -38,6 +40,7 @@ export function Entries() {
       Object.entries(days).map(([date, es]) => <div className="entries" key={date} style={{ marginBottom: 12 }}>
         <div className="dayhead"><button className="link" onClick={() => openDay(date)} title="Show this day hour by hour">{fmtDate(date)}</button> <span>{hm(es.reduce((s, e) => s + e.minutes, 0))} · {es.length} {es.length === 1 ? 'entry' : 'entries'}</span></div>
         {es.map(e => <EntryRow key={e.id} e={e} trash={f.trash} onEdit={setEdit} onChanged={reload} />)}</div>)}
+    {rows && rows.length > shown && <div className="row" style={{ justifyContent: 'center', margin: '8px 0 16px' }}><button className="btn" onClick={() => setShown(n => n + PAGE)}>Show {Math.min(PAGE, rows.length - shown)} more <span className="mute">({rows.length - shown} not shown yet)</span></button></div>}
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); reload() }} /></Modal>}
     {adding && <Modal title="Add entry" onClose={() => setAdding(false)}><EntryForm allowTimer={false} onDone={() => { setAdding(false); reload() }} /></Modal>}
   </>)

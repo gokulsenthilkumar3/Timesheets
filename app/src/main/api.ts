@@ -53,6 +53,7 @@ export function lists() {
 }
 export function addLookup(table: Lookup, name: string) { lookupId(lookupTable(table), name); return lists() }
 export function archiveLookup(table: Lookup, id: number) { run(`UPDATE ${lookupTable(table)} SET is_archived=1 WHERE id=?`, id); return lists() }
+export function unarchiveLookup(table: Lookup, id: number) { run(`UPDATE ${lookupTable(table)} SET is_archived=0 WHERE id=?`, id); return lists() }
 
 // ---------- days ----------
 function ensureDay(date: string): Row {
@@ -398,6 +399,29 @@ export function resolveIdle(id: string, action: 'keep' | 'discard' | 'break') {
   })
 }
 
+/** One key for the whole flow: stop the running timer, or start a new session on the most recent task. */
+export function toggleTimer(): { action: 'started' | 'stopped' | 'none'; title?: string } {
+  const run = get('SELECT e.title FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND e.deleted_at IS NULL')
+  if (run) { stopTimer(); return { action: 'stopped', title: run.title } }
+  const last = get('SELECT id, title FROM entry WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC LIMIT 1')
+  if (!last) return { action: 'none' }
+  continueEntry(last.id); return { action: 'started', title: last.title }
+}
+
+// ---------- reminder snooze ----------
+const readSnooze = (): Record<string, string> => { try { return JSON.parse(get("SELECT value FROM setting WHERE key='reminder_snooze'")?.value ?? '{}') } catch { return {} } }
+/** reminder id -> time until which it stays quiet (expired entries are dropped). */
+export function getSnoozes(): Record<number, string> {
+  const now = nowIso(), out: Record<number, string> = {}
+  for (const [k, v] of Object.entries(readSnooze())) if (v > now) out[+k] = v
+  return out
+}
+export function snoozeReminders(ids: number[], minutes: number) {
+  const m = Math.max(1, Math.min(240, Math.round(+minutes || 10))); const cur = getSnoozes() as Record<string, string>
+  for (const id of ids) cur[String(id)] = new Date(Date.now() + m * 60000).toISOString()
+  run("INSERT INTO setting(key,value) VALUES ('reminder_snooze',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(cur)); return true
+}
+
 // ---------- the day, hour by hour ----------
 export interface DayItem {
   kind: 'checkin' | 'checkout' | 'work' | 'break' | 'gap'
@@ -427,7 +451,7 @@ export function dayLog(date: string) {
     const lastEnd = busy.reduce((m, x) => Math.max(m, x.e), Date.parse(d.checkin_at))
     const winEnd = d.checkout_at ? Date.parse(d.checkout_at) : isToday ? now.getTime() : lastEnd
     let cur = Date.parse(d.checkin_at)
-    const addGap = (a: number, b: number) => { if (b - a >= 15_000) items.push({ kind: 'gap', start: new Date(a).toISOString(), end: new Date(b).toISOString(), seconds: Math.round((b - a) / 1000) }) }
+    const addGap = (a: number, b: number) => { if (b - a >= 5_000) items.push({ kind: 'gap', start: new Date(a).toISOString(), end: new Date(b).toISOString(), seconds: Math.round((b - a) / 1000) }) }
     for (const b of busy) { if (b.s > cur) addGap(cur, Math.min(b.s, winEnd)); cur = Math.max(cur, b.e); if (cur >= winEnd) break }
     if (cur < winEnd) addGap(cur, winEnd)
     items.push({ kind: 'checkin', start: d.checkin_at, end: null, seconds: 0 })

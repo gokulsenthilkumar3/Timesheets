@@ -10,6 +10,7 @@ import { Day } from './pages/Day'
 import { Palette, Command } from './Palette'
 import { Onboarding } from './Onboarding'
 import { IdlePrompt } from './IdlePrompt'
+import { Help } from './Help'
 import { CheckOutModal } from './CheckOut'
 import { Icon, useToast } from './ui'
 import { call, cmd, ymd } from './hooks'
@@ -26,11 +27,16 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
 
 export function App() {
   const [page, setPage] = useState<Key>('today'); const [dayDate, setDayDate] = useState(ymd())
-  const [pal, setPal] = useState(false); const [checkout, setCheckout] = useState(false); const [onboard, setOnboard] = useState(false)
+  const [help, setHelp] = useState(false); const [pal, setPal] = useState(false); const [checkout, setCheckout] = useState(false); const [onboard, setOnboard] = useState(false)
   const [, setTheme] = useState(0); const toast = useToast()
   const go = (p: Key, after?: string) => { setPage(p); if (after) setTimeout(() => window.dispatchEvent(new Event(after)), 60) }
 
   useEffect(() => window.ts.onNavigate(p => PAGES.some(x => x[0] === p) && setPage(p as Key)), [])
+  // a reminder fired: offer Snooze / Log now right in the app (Windows toasts cannot carry buttons for us)
+  useEffect(() => window.ts.onReminder(due => {
+    const ids = due.map(d => d.id); const what = due.map(d => d.label || d.kind).join(' · ')
+    toast(what, { kind: 'info', actions: [{ label: 'Snooze 10 min', run: () => { call('snoozeReminders', ids, 10).then(() => toast('Snoozed for 10 minutes')) } }, { label: 'Log now', run: () => go('today', 'ts-focus-quicklog') }] })
+  }), [])
   useEffect(() => { call<Record<string, string>>('getSettings').then(s => !s.onboarded && setOnboard(true)) }, [])
   useEffect(() => { const h = () => setTheme(x => x + 1); window.addEventListener('ts-theme', h); return () => window.removeEventListener('ts-theme', h) }, [])
   useEffect(() => {
@@ -42,6 +48,7 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal(p => !p); return }
       if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
       if (e.key === 'n') { e.preventDefault(); go('today', 'ts-focus-quicklog') }
+      else if (e.key === '?') { e.preventDefault(); setHelp(true) }
       else if (e.key === '/') { e.preventDefault(); go('entries', 'ts-focus-search') }
     }
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k)
@@ -52,6 +59,8 @@ export function App() {
     { id: 'daylog', label: 'Open the day log (hour by hour)', icon: 'calendar', run: () => { setDayDate(ymd()); setPage('day') } },
     { id: 'new', label: 'New entry', icon: 'plus', hint: 'N', run: () => go('today', 'ts-focus-quicklog') },
     { id: 'dictate', label: 'Dictate an entry (voice)', icon: 'mic', hint: 'Ctrl M', run: () => go('today', 'ts-dictate') },
+    { id: 'toggle', label: 'Start / stop timer (continues the last task)', icon: 'play', hint: 'Ctrl Alt T', run: () => call('toggleTimer').then((r: any) => toast(r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet', { kind: 'ok' })) },
+    { id: 'help', label: 'Help and keyboard shortcuts', icon: 'book', hint: '?', run: () => setHelp(true) },
     { id: 'in', label: 'Check in', icon: 'play', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
     { id: 'out', label: 'Check out…', icon: 'check', run: () => setCheckout(true) },
     { id: 'brk', label: 'Start / end break', icon: 'coffee', run: async () => { const t = await call('today'); await call(t.onBreak ? 'endBreak' : 'startBreak') } },
@@ -71,11 +80,13 @@ export function App() {
         {PAGES.map(([k, label, ic]) => <button key={k} className={'nav' + (k === page ? ' on' : '')} aria-current={k === page ? 'page' : undefined} title={label} onClick={() => { if (k === 'day') setDayDate(ymd()); setPage(k) }}><Icon name={ic} size={17} /><span className="lbl">{label}</span></button>)}
         <div className="foot">
           <button className="nav" title="Command palette (Ctrl+K)" onClick={() => setPal(true)}><Icon name="cmd" size={17} /><span className="lbl">Commands <kbd>Ctrl K</kbd></span></button>
+          <button className="nav" title="Help and shortcuts (?)" onClick={() => setHelp(true)}><Icon name="book" size={17} /><span className="lbl">Help <kbd>?</kbd></span></button>
           <button className="nav" title="Toggle theme" onClick={() => setThemePref(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
           <span>Private · local only</span>
         </div>
       </nav>
       <main id="main" tabIndex={-1}><div className="page">{page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main>
+      {help && <Help onClose={() => setHelp(false)} />}
       {pal && <Palette commands={commands} onClose={() => setPal(false)} />}
       {checkout && <CheckOutModal onClose={() => setCheckout(false)} />}
       {!onboard && <IdlePrompt />}

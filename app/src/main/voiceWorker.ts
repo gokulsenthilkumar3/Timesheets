@@ -25,14 +25,14 @@ async function load(model: string, onProgress?: (p: { file: string; loaded: numb
   return p
 }
 
-port.on('message', async (m: { id: number; cmd: 'load' | 'transcribe'; model: string; samples?: Float32Array }) => {
+port.on('message', async (m: { id: number; cmd: 'load' | 'transcribe'; model: string; samples?: Float32Array; language?: string }) => {
   try {
     if (m.cmd === 'load') {
       await load(m.model, p => port.postMessage({ id: m.id, progress: p }))
       port.postMessage({ id: m.id, ok: true })
     } else {
       const asr = await load(m.model)
-      const out = await asr(m.samples!, { chunk_length_s: 30, stride_length_s: 5 })
+      const out = await asr(m.samples!, { chunk_length_s: 30, stride_length_s: 5, ...(m.language ? { language: m.language, task: 'transcribe' } : {}) })
       port.postMessage({ id: m.id, text: String(out.text ?? '') })
     }
   } catch (e: any) {

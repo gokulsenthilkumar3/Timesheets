@@ -1,5 +1,5 @@
 export {}
-export interface VoiceStatus { selected: string; busy: string | null; models: { name: string; mb: number; note: string; installed: boolean }[] }
+export interface VoiceStatus { selected: string; busy: string | null; models: { name: string; mb: number; note: string; multi: boolean; installed: boolean }[] }
 declare global {
   interface Window {
     ts: {
@@ -24,6 +24,9 @@ declare global {
         transcribe: (samples: Float32Array) => Promise<{ text: string; silent?: boolean; ms: number }>
         onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => () => void
       }
+      testReminder: () => Promise<boolean>
+      applyHotkeys: () => Promise<{ quick: boolean; timer: boolean }>
+      onReminder: (cb: (due: { id: number; kind: string; label: string | null }[]) => void) => () => void
       onIdle: (cb: () => void) => () => void
       testIdle: (v: number | null) => Promise<boolean>
       onLockChanged: (cb: (l: boolean) => void) => () => void

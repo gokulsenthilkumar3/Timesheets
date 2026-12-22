@@ -6,8 +6,10 @@ import { applyVocabulary, isNoise } from '../core/spoken'
 
 /** Whisper English models (quantised 8-bit ONNX). Sizes are the downloaded files, measured from the model hub. */
 export const MODELS = {
-  'tiny.en': { id: 'onnx-community/whisper-tiny.en', mb: 41, note: 'Fastest, good for short notes' },
-  'base.en': { id: 'onnx-community/whisper-base.en', mb: 77, note: 'More accurate (recommended)' }
+  'tiny': { id: 'onnx-community/whisper-tiny', mb: 41, note: 'Any language, fastest', multi: true },
+  'base': { id: 'onnx-community/whisper-base', mb: 77, note: 'Any language, more accurate', multi: true },
+  'tiny.en': { id: 'onnx-community/whisper-tiny.en', mb: 41, note: 'English only, fastest', multi: false },
+  'base.en': { id: 'onnx-community/whisper-base.en', mb: 77, note: 'English only, more accurate (recommended)', multi: false }
 } as const
 export type ModelName = keyof typeof MODELS
 export const isModel = (n: unknown): n is ModelName => typeof n === 'string' && Object.prototype.hasOwnProperty.call(MODELS, n)
@@ -19,7 +21,7 @@ const workerFile = () => join(__dirname, 'voiceWorker.js').replace('app.asar' + 
 export const MAX_SECONDS = 600, MIN_SECONDS = 0.4, RATE = 16000
 
 export function status(selected: string) {
-  return { selected: isModel(selected) ? selected : 'base.en', busy, models: (Object.keys(MODELS) as ModelName[]).map(n => ({ name: n, mb: MODELS[n].mb, note: MODELS[n].note, installed: existsSync(marker(n)) })) }
+  return { selected: isModel(selected) ? selected : 'base.en', busy, models: (Object.keys(MODELS) as ModelName[]).map(n => ({ name: n, mb: MODELS[n].mb, note: MODELS[n].note, multi: MODELS[n].multi, installed: existsSync(marker(n)) })) }
 }
 
 let busy: 'download' | 'transcribe' | null = null
@@ -83,7 +85,7 @@ function prepare(samples: Float32Array): { s: Float32Array; silent: boolean } {
 
 export interface Transcript { text: string; silent?: boolean; ms: number }
 
-export function transcribe(raw: unknown, model: ModelName, vocab: string): Promise<Transcript> {
+export function transcribe(raw: unknown, model: ModelName, vocab: string, lang = ''): Promise<Transcript> {
   if (!(raw instanceof Float32Array)) return Promise.reject(new Error('Bad audio'))
   if (raw.length < MIN_SECONDS * RATE) return Promise.reject(new Error('That was too short. Hold the mic a little longer.'))
   if (raw.length > MAX_SECONDS * RATE) return Promise.reject(new Error('Recording is longer than 10 minutes.'))
@@ -96,7 +98,7 @@ export function transcribe(raw: unknown, model: ModelName, vocab: string): Promi
       worker ??= spawn(false)
       if (idle) clearTimeout(idle)
       const copy = new Float32Array(s)                              // own buffer so we can transfer it
-      const r = await request(worker, { cmd: 'transcribe', model: MODELS[model].id, samples: copy }, [copy.buffer as ArrayBuffer])
+      const r = await request(worker, { cmd: 'transcribe', model: MODELS[model].id, samples: copy, language: MODELS[model].multi && /^[a-z]{2,20}$/i.test(lang) ? lang.toLowerCase() : undefined }, [copy.buffer as ArrayBuffer])
       let text = String(r.text ?? '').replace(/\s+/g, ' ').trim()
       text = applyVocabulary(text, vocab)
       return isNoise(text) ? { text: '', silent: true, ms: Date.now() - t0 } : { text, ms: Date.now() - t0 }

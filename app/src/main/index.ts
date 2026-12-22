@@ -61,13 +61,16 @@ function buildTray() {
   tray.setToolTip('Timesheets')
   const refresh = () => {
     const t = lock.isLocked() ? { day: null, onBreak: false, running: null } as any : api.today()
+    tray!.setToolTip(t.running ? `Timesheets · timer running${lock.isLocked() ? '' : ': ' + t.running.title}` : 'Timesheets')
+    if (win && !win.isDestroyed()) win.setOverlayIcon(t.running ? RUNNING_DOT : null, t.running ? 'Timer running' : '')
     tray!.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open Timesheets', click: () => showMain() },
-      { label: 'Quick add…  (Ctrl+Alt+L)', click: showQuick },
+      { label: 'Quick add…', click: showQuick },
       { type: 'separator' },
       { label: t.day?.checkin_at ? 'Check in (done)' : 'Check in', enabled: !t.day?.checkin_at, click: () => { if (lock.isLocked()) return showMain(); api.checkIn(); refresh(); win?.webContents.send('changed') } },
       { label: 'Check out', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); api.checkOut(); refresh(); win?.webContents.send('changed') } },
       { label: t.onBreak ? 'End break' : 'Start break', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); t.onBreak ? api.endBreak() : api.startBreak(); refresh(); win?.webContents.send('changed') } },
+      { label: 'Start / stop timer  (Ctrl+Alt+T)', click: () => { toggleTimerKey(); refresh() } },
       { label: t.running ? `Stop timer${lock.isLocked() ? '' : ` (${t.running.title})`}` : 'No timer running', enabled: !!t.running, click: () => { if (lock.isLocked()) return showMain(); api.stopTimer(); refresh(); win?.webContents.send('changed') } },
       { label: 'Lock now', enabled: lock.hasPin() && !lock.isLocked(), click: () => lock.lockNow() },
       { type: 'separator' },
@@ -78,6 +81,24 @@ function buildTray() {
   setInterval(refresh, 60_000)
   ipcMain.on('tray:refresh', refresh)
 }
+
+/** Global shortcuts (editable in Settings). Returns which ones the OS accepted. */
+function applyHotkeys(): { quick: boolean; timer: boolean } {
+  globalShortcut.unregisterAll()
+  const st = api.getSettings(); const q = st.hotkey_quick || 'Control+Alt+L', t = st.hotkey_timer || 'Control+Alt+T'
+  const reg = (acc: string, fn: () => void) => { try { return globalShortcut.register(acc, fn) } catch { return false } }
+  return { quick: reg(q, showQuick), timer: reg(t, toggleTimerKey) }
+}
+function toggleTimerKey() {
+  if (lock.isLocked()) { showMain(); return }
+  const r = api.toggleTimer(); ipcMain.emit('tray:refresh'); broadcast('changed')
+  if (Notification.isSupported()) new Notification({ title: 'Timesheets', body: r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet. Log something first.', silent: true }).show()
+}
+const RUNNING_DOT = (() => {   // 16x16 green dot (BGRA) for the taskbar overlay while a timer runs
+  const n = 16, b = Buffer.alloc(n * n * 4)
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d <= 7) { const i = (y * n + x) * 4; b[i] = 0x8e; b[i + 1] = 0xcf; b[i + 2] = 0x3e; b[i + 3] = 255 } }
+  return nativeImage.createFromBitmap(b, { width: n, height: n })
+})()
 
 function backup(): string {
   const dir = api.getSettings().backup_dir || join(app.getPath('documents'), 'TimesheetsBackups')
@@ -98,7 +119,7 @@ function registerIpc() {
     const fn = (api as Record<string, unknown>)[name]
     if (typeof fn !== 'function') throw new Error(`Unknown api: ${name}`)
     const r = fn(...args)
-    if (!/^(get|getIdlePending|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
+    if (!/^(get|getIdlePending|getSnoozes|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
       BrowserWindow.getAllWindows().forEach(w => w.webContents.send('changed')); ipcMain.emit('tray:refresh')
     }
     return r
@@ -139,8 +160,10 @@ function registerIpc() {
   ipcMain.handle('voice:remove', guard((_e, name: string) => { if (!voice.isModel(name)) throw new Error('Unknown model'); voice.remove(name); return voice.status(api.getSettings().voice_model) }))
   ipcMain.handle('voice:transcribe', guard((_e, samples: unknown) => {
     const s = api.getSettings(); const m = voice.isModel(s.voice_model) ? s.voice_model : 'base.en'
-    return voice.transcribe(samples, m, s.voice_vocab ?? '')
+    return voice.transcribe(samples, m, s.voice_vocab ?? '', s.voice_lang ?? '')
   }))
+  if (process.argv.includes('--ts-test-hooks')) ipcMain.handle('test:reminder', () => { broadcast('reminder-fired', [{ id: 1, kind: 'log_nudge', label: 'Time to log what you did' }]); return true })
+  ipcMain.handle('hotkeys:apply', guard(() => applyHotkeys()))
   ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin)
 }
 
@@ -156,8 +179,8 @@ app.whenReady().then(() => {
   registerIpc()
   buildTray()
   showMain()
-  globalShortcut.register('Control+Alt+L', showQuick)
-  const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today')) } catch (e) { console.error('tick', e) } }
+  applyHotkeys()
+  const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today'), due => broadcast('reminder-fired', due.map(r => ({ id: r.id, kind: r.kind, label: r.label })))) } catch (e) { console.error('tick', e) } }
   try { api.purgeTrash(30) } catch (e) { console.error('purge', e) }   // trash keeps deleted entries 30 days
   setInterval(run, 30_000); setTimeout(run, 3_000)
   // away detection: when the user returns after a long idle/lock/sleep, bring the app forward and ask what to do with that time

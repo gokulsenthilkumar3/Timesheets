@@ -9,7 +9,7 @@ export function CheckOutModal({ onClose }: { onClose: () => void }) {
   const [summary, setSummary] = useState(''); const [mood, setMood] = useState<number | null>(null); const [gap, setGap] = useState(false)
   if (!t) return null
   const gapMin = Math.max(0, t.presentMin - t.loggedMin)
-  async function go() { await call('checkOut', summary || undefined, mood); toast(`Checked out · ${hm(t.presentMin)} present`, { kind: 'ok' }); onClose() }
+  async function go() { await call('checkOut', summary || undefined, mood); toast(`Checked out · ${hm(t.presentMin)} present`, { kind: 'ok', undo: () => call('reopenDay').then(() => toast('Day reopened (a timer that was stopped stays stopped)')) }); onClose() }
   if (gap) return (
     <Modal title="Log the unlogged time" onClose={() => setGap(false)}>
       <EntryForm initial={{ minutes: gapMin }} allowTimer={false} onDone={() => setGap(false)} /></Modal>)

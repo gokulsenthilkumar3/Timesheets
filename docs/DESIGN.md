@@ -197,3 +197,19 @@ Electron + React + TS + SQLite; local-only; three-hours model (present/logged/co
 
 **Verified:** 107 tests (10 tracker, 9 resolution incl. across midnight); in the built app via a test-only hook (`--ts-test-hooks`, counts up like the real counter): prompt on return, Esc keeps, Remove splits the timer (18 min kept, away removed, timer running again), Break records "Away", silent on a break and when set to 0.
 **Not verified / limits:** the real Windows idle counter, lock and sleep events were never exercised (only the logic with simulated inputs); calls, screen-share and reading have no input and will look idle (raise the delay); a screen locked by a screensaver with the PIN lock may show the prompt after unlock only.
+
+## 17. Polish pass (added)
+| Gap | Fix |
+|---|---|
+| Reminder toast had no actions | In-app toast with **Snooze 10 min** (stored, bounded 1-240 min, expires) and **Log now**. Windows toasts cannot carry buttons without a packaged AppUserModelID registration, so the buttons live in the app |
+| Check-out was final | **Undo** on the toast reopens the day (a stopped timer stays stopped) |
+| Archive was one-way | Undo on the toast (`unarchiveLookup`) |
+| Closing a form lost edits | `Modal` asks "Discard your unsaved changes?" only when the form changed (Esc, X, backdrop) |
+| Overnight work | an end earlier than the start means after midnight (22:00-01:00 = 3h), stored as two daily rows linked as one task |
+| Big lists | Entries render 150 at a time with "Show more" (400 rows: 150 in the DOM, re-render 123 ms). Not a full virtual list, but the DOM stays small |
+| Keyboard | global start/stop timer (Ctrl+Alt+T, continues the last task); both global shortcuts editable; taken/invalid ones are reported; in-app Help (`?`) |
+| Tray | tooltip names the running task; taskbar overlay dot while a timer runs |
+| Voice | any-language Whisper (tiny/base) with a language picker; English-only models kept |
+| Day log | unlogged gaps shown from 5 s (was 15 s) |
+
+**Still not fixable from here:** testing with real human speech and accents, a screen-reader session, code signing (needs a paid certificate), and disk encryption (the PIN is a lock, not encryption).

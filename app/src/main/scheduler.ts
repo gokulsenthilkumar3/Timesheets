@@ -14,12 +14,13 @@ function buildState(now: Date): DayState {
   return {
     now, dayType: t.day?.day_type ?? 'work', checkedIn: !!t.day?.checkin_at, checkedOut: !!t.day?.checkout_at,
     onBreak: t.onBreak, checkinAt: d(t.day?.checkin_at), lastEntryEnd: d(lastEntry.m),
-    timerStartedAt: d(t.running?.start_at), lastFired: Object.fromEntries(fired.map(f => [f.id, new Date(f.at)])), snoozedUntil: {}
+    timerStartedAt: d(t.running?.start_at), lastFired: Object.fromEntries(fired.map(f => [f.id, new Date(f.at)])),
+    snoozedUntil: Object.fromEntries(Object.entries(api.getSnoozes()).map(([k, v]) => [+k, new Date(v)]))
   }
 }
 
 /** Evaluate all rules and show a toast for each due one. Called every 30s and on resume/unlock. */
-export function tick(onClick: (rule: Rule) => void) {
+export function tick(onClick: (rule: Rule) => void, onFire?: (due: Rule[]) => void) {
   const now = new Date()
   const due = dueReminders(api.listReminders() as unknown as Rule[], buildState(now))
   if (!due.length) return
@@ -34,4 +35,5 @@ export function tick(onClick: (rule: Rule) => void) {
   })
   n.on('failed', (_e, err) => console.error('Notification failed:', err))
   n.show()
+  onFire?.(due)
 }

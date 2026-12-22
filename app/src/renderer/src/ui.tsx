@@ -25,7 +25,7 @@ export function Icon({ name, size = 16, fill = false }: { name: keyof typeof P |
 }
 
 // ---------- toasts ----------
-interface ToastOpts { undo?: () => void; kind?: 'ok' | 'bad' | 'info' }
+interface ToastOpts { undo?: () => void; kind?: 'ok' | 'bad' | 'info'; actions?: { label: string; run: () => void }[] }
 type ToastFn = (msg: string, opts?: ToastOpts) => void
 const ToastCtx = createContext<ToastFn>(() => {})
 export const useToast = () => useContext(ToastCtx)
@@ -36,7 +36,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const dismiss = (i: number) => setItems(x => x.filter(t => t.id !== i))
   const toast = useCallback<ToastFn>((msg, opts) => {
     const i = ++id.current; setItems(x => [...x.slice(-3), { id: i, msg, opts }])
-    setTimeout(() => dismiss(i), opts?.undo ? 7000 : 3500)
+    setTimeout(() => dismiss(i), opts?.actions ? 25000 : opts?.undo ? 7000 : 3500)
   }, [])
   useEffect(() => {   // failures nobody handled (rejected promises / IPC errors) must not be silent
     const onErr = (e: Event) => toast('Something went wrong: ' + (e as CustomEvent).detail, { kind: 'bad' })
@@ -48,6 +48,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <div className="toasts" role="status" aria-live="polite">
       {items.map(t => <div key={t.id} className={'toast ' + (t.opts?.kind ?? '')}>
         <span>{t.msg}</span>
+        {t.opts?.actions?.map(a => <button key={a.label} className="btn" onClick={() => { a.run(); dismiss(t.id) }}>{a.label}</button>)}
         {t.opts?.undo && <button className="link" onClick={() => { t.opts!.undo!(); dismiss(t.id) }}><Icon name="undo" size={13} /> Undo</button>}
         <button className="iconbtn" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="x" size={13} /></button>
       </div>)}
@@ -56,8 +57,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 // ---------- modal (focus moves in, is trapped, and returns to the trigger; Esc closes) ----------
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+/** A form inside a Modal calls this with true while it has unsaved changes; closing then asks first. */
+export const DirtyCtx = createContext<(dirty: boolean) => void>(() => {})
 export function Modal({ title, onClose, children, width = 620 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
   const ref = useRef<HTMLDivElement>(null)
+  const dirty = useRef(false); const [ask, setAsk] = useState(false)
+  const setDirty = useCallback((d: boolean) => { dirty.current = d }, [])
+  const requestClose = useRef(() => {}); requestClose.current = () => { if (dirty.current) setAsk(true); else close.current() }
   const prev = useRef<Element | null>(document.activeElement)   // captured during first render, before anything inside takes focus
   const close = useRef(onClose); close.current = onClose
   const titleId = useId()
@@ -66,7 +72,7 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
     const items = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(n => n.offsetParent !== null)
     if (!el.contains(document.activeElement)) { const l = items(); (l.find(n => n.getAttribute('aria-label') !== 'Close') ?? l[0] ?? el).focus() }
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.stopPropagation(); close.current(); return }
+      if (e.key === 'Escape') { e.stopPropagation(); requestClose.current(); return }
       if (e.key !== 'Tab') return
       const l = items(); if (!l.length) { e.preventDefault(); return }
       const inside = el.contains(document.activeElement)
@@ -77,11 +83,13 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
     return () => { document.removeEventListener('keydown', key, true); const p = prev.current as HTMLElement | null; if (p && p !== document.body && document.contains(p)) p.focus() }
   }, [])
   return (
-    <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div className="overlay" onMouseDown={e => e.target === e.currentTarget && requestClose.current()}>
       <div className="modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ width }}>
         <div className="row" style={{ marginBottom: 12 }}><h2 id={titleId} style={{ margin: 0, fontSize: 17 }}>{title}</h2>
-          <button className="iconbtn right" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
-        {children}
+          <button className="iconbtn right" aria-label="Close" onClick={() => requestClose.current()}><Icon name="x" /></button></div>
+        {ask && <div className="banner" role="alertdialog" aria-label="Discard changes?"><Icon name="alert" /><span>Discard your unsaved changes?</span>
+          <button className="btn" autoFocus onClick={() => setAsk(false)}>Keep editing</button><button className="btn bad" onClick={() => close.current()}>Discard</button></div>}
+        <DirtyCtx.Provider value={setDirty}>{children}</DirtyCtx.Provider>
       </div></div>)
 }
 

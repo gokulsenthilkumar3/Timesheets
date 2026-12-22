@@ -41,6 +41,10 @@ export function Settings() {
         <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>
       <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
       <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
+      <label>Quick-add shortcut (global)<input value={s.hotkey_quick ?? 'Control+Alt+L'} onChange={e => put('hotkey_quick', e.target.value)} /></label>
+      <label>Start / stop timer shortcut (global)<input value={s.hotkey_timer ?? 'Control+Alt+T'} onChange={e => put('hotkey_timer', e.target.value)} /></label>
+      <div className="row full"><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick-add', !r.timer && 'timer'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer ? 'ok' : 'bad' }) }}>Apply shortcuts</button>
+        <span className="mute small">Format: Control+Alt+L, Control+Shift+T, F9 …</span></div>
       <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></div>}
 
     {tab === 'reminders' && <div className="card row"><button className="btn" onClick={async () => { const r = await window.ts.testNotification(); toast(r.ok ? 'Test notification sent. Did it appear?' : 'Notification problem: ' + r.error, { kind: r.ok ? 'ok' : 'bad' }) }}>Send test notification</button>
@@ -62,13 +66,16 @@ export function Settings() {
         Say a duration and a project in the sentence (“Code review for Tracker, 45 minutes”) and the form fills them in.</p>
       {vs?.models.map(m => { const on = vs.selected === m.name && m.installed; const busyDl = dl?.name === m.name && dl.pct < 100 && vs.busy !== null || (dl?.name === m.name && dl.pct > 0 && dl.pct < 100)
         return <div className="row" key={m.name} style={{ padding: '8px 0', borderTop: '1px solid var(--line)' }}>
-          <div style={{ minWidth: 220 }}><b>{m.name === 'base.en' ? 'Base (English)' : 'Tiny (English)'}</b> <span className="mute small">· {m.mb} MB · {m.note}</span></div>
+          <div style={{ minWidth: 220 }}><b>{(m.name.startsWith('base') ? 'Base' : 'Tiny') + (m.multi ? ' (any language)' : ' (English)')}</b> <span className="mute small">· {m.mb} MB · {m.note}</span></div>
           {m.installed ? <>
             {on ? <span className="pill ok">In use</span> : <button className="btn" onClick={() => call('setSetting', 'voice_model', m.name).then(() => window.ts.voice.status().then(setVs))}>Use this one</button>}
             <button className="btn ghost" onClick={() => window.ts.voice.remove(m.name).then(x => { setVs(x); toast('Model removed') }).catch(vErr)}>Remove</button></>
             : busyDl ? <span role="status" className="row"><span className="bar" style={{ width: 160 }}><i style={{ width: dl!.pct + '%' }} /></span> Downloading… {dl!.pct}%</span>
             : <button className="btn pri" onClick={() => { setDl({ name: m.name, pct: 0 }); window.ts.voice.install(m.name).then(x => { setVs(x); setDl(null); toast(`${m.name} ready. Try the mic on Today.`, { kind: 'ok' }) }).catch(e => { setDl(null); vErr(e) }) }}>Download ({m.mb} MB)</button>}
         </div>})}
+      {vs?.models.find(m => m.name === vs.selected)?.multi && <label style={{ marginTop: 10, maxWidth: 360 }}>Language you speak
+        <select value={s.voice_lang ?? ''} onChange={e => put('voice_lang', e.target.value)}><option value="">Detect automatically</option>
+          {['english', 'tamil', 'hindi', 'telugu', 'malayalam', 'kannada', 'marathi', 'bengali', 'urdu', 'spanish', 'french', 'german', 'portuguese', 'arabic', 'chinese', 'japanese'].map(l => <option key={l} value={l}>{l[0].toUpperCase() + l.slice(1)}</option>)}</select></label>}
       <label style={{ marginTop: 14 }}>Words it gets wrong (one per line, <code>heard = write this</code>)
         <textarea rows={4} value={s.voice_vocab ?? ''} onChange={e => put('voice_vocab', e.target.value)} placeholder={'forever green = EverGreen\nazure dev ops = Azure DevOps'} /></label>
       <p className="mute small" style={{ marginBottom: 0 }}>Needs microphone access: Windows Settings → Privacy &amp; security → Microphone → “Let desktop apps access your microphone”.</p></div>}
@@ -102,7 +109,7 @@ export function Settings() {
         <div style={{ margin: '10px 0' }}>{lists?.[t === 'category' ? 'categories' : t + 's']?.map((x: any) => <div key={x.id} className="row" style={{ gap: 8, marginBottom: 4 }}>
           {t !== 'source' ? <input type="color" aria-label={`Colour for ${x.name}`} value={x.color || '#5aa2ff'} style={{ width: 30, padding: 1, minHeight: 28 }} onChange={e => call('setColor', t, x.id, e.target.value).then(reloadLists)} /> : <Dot />}
           <span className="grow">{x.name}</span>
-          <button className="iconbtn danger" aria-label={`Archive ${x.name}`} title="Archive" onClick={() => call('archiveLookup', t, x.id).then(reloadLists)}><Icon name="x" size={14} /></button></div>)}</div>
+          <button className="iconbtn danger" aria-label={`Archive ${x.name}`} title="Archive" onClick={() => call('archiveLookup', t, x.id).then(() => { reloadLists(); toast(`Archived ${x.name}`, { undo: () => call('unarchiveLookup', t, x.id).then(reloadLists) }) })}><Icon name="x" size={14} /></button></div>)}</div>
         <div className="row"><input className="grow" value={np[t]} aria-label={`New ${t}`} onChange={e => setNp({ ...np, [t]: e.target.value })} placeholder={`New ${t}`}
           onKeyDown={e => e.key === 'Enter' && np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })} />
           <button className="btn" onClick={() => np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })}>Add</button></div></div>)}</div>}

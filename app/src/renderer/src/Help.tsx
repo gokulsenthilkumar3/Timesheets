@@ -1,0 +1,27 @@
+import { Icon, Modal } from './ui'
+
+const KEYS: [string[], string][] = [
+  [['Ctrl', 'K'], 'Command palette: every action and page'], [['N'], 'New entry (focus the quick-log bar)'], [['/'], 'Search entries'], [['?'], 'This help'],
+  [['Enter'], 'Log the entry in the form'], [['Shift', 'Enter'], 'Start a timer instead'], [['Ctrl', 'M'], 'Dictate with your voice (in a title or details field)'], [['Esc'], 'Close a dialog / cancel a recording'],
+  [['Ctrl', 'Alt', 'L'], 'Quick add from anywhere (changeable in Settings)'], [['Ctrl', 'Alt', 'T'], 'Start / stop the timer from anywhere (continues your last task)'],
+  [['↑', '↓'], 'In a time box: +/- 1 minute (Shift = 15 minutes, Ctrl = 1 second)']
+]
+/** In-app help: shortcuts and the few ideas that are not obvious. */
+export function Help({ onClose }: { onClose: () => void }) {
+  return <Modal title="Help and shortcuts" onClose={onClose} width={680}>
+    <h3 style={{ marginTop: 0 }}>Keyboard</h3>
+    <div className="helpkeys">{KEYS.map(([k, d]) => <div key={d} className="row" style={{ gap: 10, flexWrap: 'nowrap', marginBottom: 4 }}>
+      <span style={{ minWidth: 150, whiteSpace: 'nowrap' }}>{k.map((x, i) => <span key={i}>{i > 0 && ' + '}<kbd>{x}</kbd></span>)}</span><span className="mute">{d}</span></div>)}</div>
+    <h3>How it fits together</h3>
+    <ul style={{ lineHeight: 1.6, paddingLeft: 18, margin: 0 }}>
+      <li><b>Check in / out</b> marks the day. <b>Present</b> time = out minus in minus breaks; <b>Logged</b> = what you recorded; <b>Coverage</b> = logged ÷ present.</li>
+      <li>Log with a <b>duration</b> (<code>30m</code>, <code>1h 1m 1s</code>), or a <b>start and end</b> (any two of start / end / duration give the third). Times are 24-hour.</li>
+      <li>A task can have several <b>sessions</b>, even on different days: open it and <b>Add session</b>, or press ▶ on it to continue it now.</li>
+      <li>The <b>Day log</b> shows any date hour by hour: work, breaks, unlogged gaps. Click a date in Week or Entries to open it.</li>
+      <li><b>Away detection</b> asks what to do with time you were idle or locked; Esc keeps it.</li>
+      <li><b>Voice</b>: download a model once in Settings → Voice; after that speech is turned into text on this PC and the audio is never stored.</li>
+      <li>Everything is stored only on this PC (<code>%APPDATA%\timesheets</code>) and backed up daily. A PIN lock is optional (Settings → Security); it is not disk encryption.</li>
+    </ul>
+    <p className="mute small" style={{ marginBottom: 0 }}><Icon name="alert" size={13} /> Deleted entries stay in Trash (Entries → Trash) for 30 days.</p>
+  </Modal>
+}
