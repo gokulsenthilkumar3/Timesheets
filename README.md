@@ -1,0 +1,27 @@
+# Timesheets
+Personal work log: what I did each day, across Azure DevOps, GrowthTrack, Teams, OneNote, etc.
+Purpose: performance-review evidence and a portable record if I change companies.
+
+- `docs/DESIGN.md` + `docs/schema.sql` – app research, architecture, pages, SQLite schema.
+- `log.csv` – the single source of truth (one row per task).
+- `.\add-entry.ps1` – append an entry (prompts if no params).
+- `.\summary.ps1 [-From -To] [-Report]` – avg hours/day, per week, breakdown by source/project/category, impact highlights.
+
+Tips: log at end of day (2 min); always fill `impact` for anything notable (shipped, fixed, unblocked, saved time) – that is what lands in reviews.
+Keep log.csv private: it may contain company-sensitive details; don't copy it to a new employer.
+
+## The app (`app/`)
+Electron + React + TypeScript, SQLite via Node's built-in `node:sqlite` (no native compile needed). Data: `%APPDATA%\timesheets\timesheets.db`. Private, offline.
+
+```
+cd app
+npm install
+npm run dev        # run with hot reload
+npm run build && npm start   # run the built app
+npm test           # 34 unit/integration tests
+```
+- Check in / out, breaks, timer, quick-add (Ctrl+Alt+L), reminders (toast notifications), insights, achievements, weekly review, Markdown/CSV export, backups (Documents\TimesheetsBackups, last 14 kept).
+- Closing the window hides it to the tray so reminders keep working; quit from the tray menu.
+- Import your old `log.csv` from Reports -> "Import old log.csv".
+- "Start with Windows" in Settings points at the current executable; enable it only after packaging, not from `npm run dev`.
+- Design/decisions: `docs/DESIGN.md`. Schema: `docs/schema.sql` (the app loads it directly).

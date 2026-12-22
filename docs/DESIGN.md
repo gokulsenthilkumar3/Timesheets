@@ -1,0 +1,142 @@
+# Timesheets App: Research & Design (v1 proposal)
+
+Status: proposal, nothing built yet. Date: 2026-12-22.
+Schema: see `schema.sql` (executable, SQLite).
+
+## 1. Problem & goals
+I log work in many places (Azure DevOps, GrowthTrack, Teams, OneNote, ...). None gives me one private record of what I did each day, how long I worked, and what the outcome was. I need that for performance conversations and as portable career evidence if I change company.
+
+**Goals**
+1. Manual entry only. No sync or integration with Azure DevOps/Teams/OneNote/Project.
+2. Check-in / check-out for the day, plus "what am I doing now" task logging (timer or after-the-fact).
+3. Alerts that nudge me to check in, log, and check out, so the log stays complete.
+4. Private: visible only to me, offline, data on my machine.
+5. Answer: how many hours do I really work on average (day/week/month), where does the time go, what did I achieve.
+6. Exportable: review-ready reports (Markdown/PDF/CSV) and a full backup.
+
+**Non-goals**: multi-user, cloud, invoicing, approvals, integrations, mobile (maybe later).
+
+## 2. Users & key scenarios
+Single user (me). Scenarios:
+- Morning: alert "Check in?" -> one click, optionally type today's plan.
+- During day: alert every ~90 min "What have you been doing?" -> quick-add (title + project + minutes) in under 10 seconds. Or start a timer.
+- Lunch: start/stop break.
+- Evening: alert "Check out?" -> shows today's logged vs. present hours, gaps; I add summary and leave.
+- Friday: weekly review prompt with this week's stats and starred achievements.
+- Review season / job change: filter a date range, export achievements and impact as a document.
+- Forgot to log yesterday: edit/add entries for past days (flagged as edited).
+
+## 3. Research: what existing tools do (and why not just use one)
+| Tool type | Examples | Takeaway |
+|---|---|---|
+| Time trackers | Toggl Track, Clockify, Harvest | Great timer UX and reports, but cloud-hosted; work data on third-party servers (risky to put employer details there). Free tiers limit features. |
+| Local/open-source | ActivityWatch, Timewarrior (CLI), Super Productivity | ActivityWatch auto-tracks windows (not what I want: no outcomes). Timewarrior is CLI-only with no alerts. Super Productivity is task-centric. |
+| Notes / journals | OneNote, Obsidian daily notes | Flexible but no hours math, no check-in alerts, hard to aggregate. |
+| Brag-document practice | "Brag doc" (Julia Evans), engineering ladders | The valuable field is the **impact** line per item, not the hours. Design must make logging impact effortless. |
+
+Conclusion: build a small custom local app. The differentiators are (a) check-in/out with nudges, (b) impact/achievement capture, (c) full privacy, (d) review exports.
+
+## 4. Research: key design decisions
+**Hours semantics.** Three different numbers; show all and never mix them:
+- *Present hours* = checkout - checkin - breaks.
+- *Logged hours* = sum of entry minutes.
+- *Coverage* = logged / present. Low coverage tells me I'm forgetting to log. The nudge system targets coverage.
+Average-hours answers use present hours (that is what "how long do I work" means). Reports by project/category use logged hours.
+
+**Time storage.** UTC timestamps plus separate `local_date`. Avoids day-shift bugs on timezone/DST changes and travel. Duration stored as integer minutes (authoritative) so manual "2h" entries without start/end work.
+
+**Entry model.** Timer entries and manual blocks share one table. Only one running timer (enforced by a partial unique index). Starting a new timer auto-stops the previous one.
+
+**Corrections.** Editing check-in/out sets an `*_edited` flag. Soft delete with Trash for 30 days.
+
+**Impact capture.** Optional `impact` field and a star (`is_achievement`) on each entry. The weekly review lists starred items.
+
+**Alerts: reliability matters most.** A browser tab or PWA cannot alert me reliably when closed; Windows toasts from a background desktop process can. This drives the stack choice (section 6).
+Alert rules (`reminder` table): check-in at 09:30 if not checked in; log nudge every 90 min while checked in and no entry ended in the last N min; idle (no input/entry); timer-running-too-long (>3h); checkout at 18:30; break-over; Friday review. Rules: weekdays only, skip on leave/holiday day_type, snooze, "ignored" counted in `reminder_fire` so I can see nudge fatigue. Missed-app-open catch-up: on launch, evaluate what should have fired and show a single combined prompt, not a pile of toasts.
+
+**Privacy & security.** Local-only SQLite in the user data folder. No network calls, no telemetry, no auto-update pinging at v1. Optional app lock (PIN) on launch; optional DB encryption (SQLCipher) as v1.1, trade-off: native build complexity. Backups to a user-chosen folder (encrypt with a passphrase if it's a synced folder). Never store credentials or employer secrets; the UI hint says "describe, don't paste confidential data".
+
+## 5. Information architecture (pages)
+1. **Today** (home): check-in/out button with live clock, present vs logged vs target progress bar, running timer, quick-add bar (title, project, category, minutes, impact), today's entries list, break button, plan/summary notes.
+2. **Day / History**: calendar heatmap (hours per day), pick a day -> same layout as Today, editable. Missing-day detection ("no log for Tue 15").
+3. **Entries**: searchable table (FTS), filters (date, project, category, source, tag, starred), bulk edit, Trash.
+4. **Insights**: avg hours/day, week, month; median start/end times; coverage %; overtime/undertime vs target; by project/category/source (bar + donut); trend lines; busiest weekdays; longest streaks.
+5. **Achievements / Brag doc**: starred entries grouped by quarter/project with impact text; one-click "copy as bullets".
+6. **Reviews**: weekly reflection form (wins, challenges, learned, next goals) pre-filled with stats.
+7. **Reports / Export**: choose range + template (Performance review, Weekly status, Resume bullets, Raw CSV, Full backup JSON/SQLite). Output Markdown, CSV, PDF.
+8. **Settings**: target hours, workdays, timezone, rounding, projects/categories/sources/tags management, reminder rules, app lock, backup folder, theme.
+Plus system tray menu (check in/out, start/stop timer, quick-add) and the toast/popup quick-add window; these are the main daily surface.
+
+## 6. Tech stack options and recommendation
+Constraints found on this machine: Node 24, npm 11, Python 3.10, Git installed. No Rust/.NET/Go (so Tauri and WPF are extra installs). Existing projects here are mostly JS/TS, so familiar tooling is a plus.
+
+| Option | Alerts/tray/autostart | Effort | Size/RAM | Verdict |
+|---|---|---|---|---|
+| Local web app + PWA | Poor (only while browser open) | Low | tiny | Fails the core need |
+| **Electron + React + TypeScript + SQLite** | Native toasts, tray, global hotkey, start-on-login, all built in | Low-medium | ~150 MB, ~100 MB RAM | **Recommended**: works with installed Node, no new toolchain |
+| Tauri 2 + React + SQLite | Good | Medium (install Rust + MSVC build tools) | ~10 MB | Best footprint, more setup; option for later |
+| .NET MAUI/WPF | Good | Medium (install .NET SDK, new language) | small | Unfamiliar, little reuse |
+| Python + tray (pystray) + Tk/Qt | OK | Medium | medium | UI/reports weaker |
+
+**Recommendation: Electron + Vite + React + TypeScript.**
+- **DB**: SQLite via `better-sqlite3` (synchronous, fast, FTS5 included), raw SQL migrations keyed by `PRAGMA user_version`. Skip a heavy ORM; a thin typed query layer (or Kysely) suffices. Data file: `%APPDATA%/Timesheets/timesheets.db`.
+- **UI**: React + Tailwind + shadcn/ui; TanStack Table for entries; Recharts (or visx) for charts; date-fns with `Intl` for local dates. State: Zustand + TanStack Query over IPC.
+- **Main process**: scheduler (setInterval tick every 30s evaluating reminder rules from DB, not in-memory timers, so it survives sleep/resume; also listen to `powerMonitor` resume/unlock), `Notification` API with action buttons (Check in / Snooze), `Tray`, `globalShortcut` (e.g. Ctrl+Alt+L opens quick-add), `app.setLoginItemSettings` for autostart, single-instance lock.
+- **Security**: contextIsolation on, nodeIntegration off, a typed preload IPC API (`contextBridge`), strict CSP, no remote content.
+- **Validation**: zod schemas shared between renderer and main.
+- **Export**: Markdown/CSV generated in main; PDF via Electron `printToPDF` from an HTML template.
+- **Testing**: Vitest for services (hours math, reminder evaluator with fake clock, DST/timezone cases); Playwright-Electron for 3-4 smoke flows.
+- **Packaging**: electron-builder -> NSIS installer / portable exe. Native module rebuild via `@electron/rebuild`.
+- **Layering** (keeps a Tauri port feasible): `core/` pure TS (hours math, reminder rules, report builders; no Electron imports) -> `db/` repositories -> `main/` IPC + OS integrations -> `renderer/` UI.
+
+Risk: `better-sqlite3` native build on Electron; mitigation: prebuilt binaries exist for Electron on win32-x64; fall back to `node:sqlite`-free alternative `sql.js` (WASM) if needed.
+
+## 7. Architecture
+```
+Renderer (React) --typed IPC--> Main process
+                                 |- services: DayService, EntryService, TimerService,
+                                 |            InsightService, ReportService, BackupService
+                                 |- Scheduler (reminder evaluator, 30s tick, resume-aware)
+                                 |- OS: Tray, Notifications, Shortcut, Autostart
+                                 '- DB (better-sqlite3, WAL, migrations)  -> %APPDATA%\Timesheets\timesheets.db
+core/ (pure TS): time math, rule evaluation, aggregations, templates
+```
+Key service rules: all writes in transactions; timer start stops the running one; check-out auto-stops timer and open break; edits recompute nothing (minutes is authoritative; derived values come from queries/view); daily auto-backup (keep last 14) to the backup folder.
+
+## 8. Core flows
+**Check-in**: tap -> create/resume `work_day` (checkin_at=now, local_date) -> optional plan note -> scheduler arms rest-of-day reminders. If already checked in: no-op with toast. If a prior day has no check-out: prompt "Close yesterday at ___?" (default = last entry end or target hours).
+**Quick-add**: hotkey/tray -> small window; fields: title (required), minutes (or start/end), project/category/source (remembered last + autocomplete), impact (optional), star. Enter to save. If not checked in, offers auto check-in at the entry start.
+**Timer**: Start (title, project) -> running chip in tray + Today; Stop sets end_at/minutes. Reminder `timer_running` asks "still on this?".
+**Break**: start/stop; auto-offer break when idle detected >15 min (`powerMonitor.getSystemIdleTime`). Idle time can be assigned to a break, discarded, or logged as a task.
+**Check-out**: shows present, logged, coverage; lists the gap with "Add entry to fill gap" (prefilled minutes); summary note + mood; confirms. Edit later allowed.
+**Reminder lifecycle**: evaluate -> skip if disabled/weekday/leave/already done -> fire toast with actions -> record `reminder_fire` outcome -> snooze re-arms after N min.
+**Weekly review**: Friday prompt -> stats summary + starred wins -> fill 4 fields -> saved as `review_note` -> appears in Reports.
+
+## 9. Key queries (to validate the schema)
+- Avg present hours/day over a range: `SELECT AVG(present_min)/60.0 FROM v_day_summary WHERE local_date BETWEEN ? AND ? AND checkout_at IS NOT NULL;`
+- Hours by project: `SELECT p.name, SUM(e.minutes)/60.0 FROM entry e JOIN project p ON p.id=e.project_id WHERE e.deleted_at IS NULL AND e.local_date BETWEEN ? AND ? GROUP BY p.id;`
+- Missing days: generate workdays in range LEFT JOIN `work_day` where no row or no entries.
+- Brag doc: `SELECT local_date, title, impact FROM entry WHERE is_achievement=1 AND deleted_at IS NULL ORDER BY local_date;`
+- Search: `SELECT e.* FROM entry_fts f JOIN entry e ON e.id=f.rowid WHERE entry_fts MATCH ?;`
+
+## 10. Migrating the current CSV log
+`log.csv` columns map to `entry` (date->local_date, hours->minutes*60, source/project/category by name -> lookup/insert, description->title, impact->impact). One-time import in Settings; the PowerShell scripts stay usable until the app ships.
+
+## 11. Roadmap
+- **M0 (1 day)**: scaffold Electron+Vite+React+TS, migrations, DB layer, tests for time math.
+- **M1 (3-4 days)**: Today page, check-in/out, breaks, quick-add, timer, tray, entries list/edit/soft-delete.
+- **M2 (2-3 days)**: reminders (scheduler, toasts with actions, settings UI), resume/idle handling, autostart.
+- **M3 (3 days)**: Insights, History heatmap, search, achievements page.
+- **M4 (2 days)**: Reports/exports, weekly review, backups, CSV import, app lock.
+- **M5**: installer, polish, optional SQLCipher.
+
+## 12. Risks & open questions
+- Do I want a stricter or looser nudge cadence? (default 90 min, configurable.)
+- Rounding policy for reports (none by default; 5/15 min optional).
+- Should the DB be encrypted at v1? (default no, rely on Windows user-account + optional PIN; BitLocker covers disk.)
+- Backup location: a OneDrive/synced folder leaks to the cloud; default to a local folder.
+- Electron footprint vs Tauri: accept Electron for v1 given toolchain.
+- Employer data policy: log descriptions, not confidential content; keep the DB out of any shared drive.
+
+## 13. Decisions I made (change any)
+Electron + React + TS + SQLite; local-only; three-hours model (present/logged/coverage); impact + star on entries; reminders stored as DB rules; start with desktop Windows only.
