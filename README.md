@@ -23,5 +23,5 @@ npm test           # 34 unit/integration tests
 - Check in / out, breaks, timer, quick-add (Ctrl+Alt+L), reminders (toast notifications), insights, achievements, weekly review, Markdown/CSV export, backups (Documents\TimesheetsBackups, last 14 kept).
 - Closing the window hides it to the tray so reminders keep working; quit from the tray menu.
 - Import your old `log.csv` from Reports -> "Import old log.csv".
-- "Start with Windows" in Settings points at the current executable; enable it only after packaging, not from `npm run dev`.
+- Build the installer with `npm run dist` (output `app/dist/Timesheets Setup 0.1.0.exe`); `npm run pack` gives an unpacked folder. "Start with Windows" in Settings only makes sense from the installed app, not `npm run dev`.
 - Design/decisions: `docs/DESIGN.md`. Schema: `docs/schema.sql` (the app loads it directly).
