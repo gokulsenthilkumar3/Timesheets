@@ -37,6 +37,8 @@ export function Settings() {
 
     {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
       <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
+      <label>Away detection: ask after (minutes of no keyboard or mouse; 0 = off)<input type="number" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} />
+        <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>
       <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
       <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
       <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></div>}

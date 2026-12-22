@@ -347,6 +347,57 @@ export function continueEntry(id: number) {
   })
 }
 
+// ---------- away / idle ----------
+export interface AwayItem { id: string; start: string; end: string; seconds: number; timer: { entry_id: number; title: string } | null }
+const readPending = (): AwayItem[] => { try { const v = JSON.parse(get("SELECT value FROM setting WHERE key='idle_pending'")?.value ?? '[]'); return Array.isArray(v) ? v : [] } catch { return [] } }
+const writePending = (x: AwayItem[]) => { run("INSERT INTO setting(key,value) VALUES ('idle_pending',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(x.slice(-5))) }
+/** Away periods waiting for the user's answer (survives restarts). */
+export function getIdlePending(): AwayItem[] { return readPending() }
+
+/** Take [from,to) off the running timer: the session ends at `from` and carries on at `to` on the same task. */
+function trimRunning(from: string, to: string): boolean {
+  const r = get('SELECT s.*, e.local_date FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND e.deleted_at IS NULL')
+  if (!r || r.start_at >= to) return false                              // no timer, or it started after the away period
+  if (r.start_at >= from) {                                             // timer was started while away: it really begins when the user is back
+    run('UPDATE entry_span SET start_at=? WHERE id=?', to, r.id); recompute(r.entry_id); return true
+  }
+  closeSpan(r, from)
+  if (localDate(new Date(to)) === r.local_date) {                       // carry on today; if the away period crossed midnight the timer simply ends
+    run('INSERT INTO entry_span(entry_id,start_at,end_at,seconds) VALUES (?,?,NULL,0)', r.entry_id, to); recompute(r.entry_id)
+  }
+  return true
+}
+
+export function recordAway(startMs: number, endMs: number): AwayItem[] {
+  return tx(() => {
+    const running = get('SELECT e.id entry_id, e.title FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND e.deleted_at IS NULL')
+    const item: AwayItem = { id: String(startMs), start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), seconds: Math.round((endMs - startMs) / 1000),
+      timer: running ? { entry_id: running.entry_id, title: running.title } : null }
+    const list = readPending().filter(x => x.id !== item.id); list.push(item); writePending(list); return list
+  })
+}
+
+/**
+ * Answer an away question. keep = leave everything; discard = take the time off the running timer;
+ * break = discard + record it as a break ("Away"). Time is only ever removed when the user chose to.
+ */
+export function resolveIdle(id: string, action: 'keep' | 'discard' | 'break') {
+  if (!['keep', 'discard', 'break'].includes(action)) throw new Error('Bad action')
+  return tx(() => {
+    const list = readPending(); const it = list.find(x => x.id === id)
+    if (it && action !== 'keep') {
+      trimRunning(it.start, it.end)
+      if (action === 'break') {
+        const day = localDate(new Date(it.start))
+        // a break lives inside one day: if the away time crossed midnight, keep the part up to the end of that day
+        const eod = new Date(`${day}T23:59:59`).toISOString(); const end = it.end > eod ? eod : it.end
+        if (end > it.start && get('SELECT 1 x FROM work_day WHERE local_date=? AND checkin_at IS NOT NULL', day)) saveBreak({ date: day, start_at: it.start, end_at: end, label: 'Away' })
+      }
+    }
+    writePending(list.filter(x => x.id !== id)); return readPending()
+  })
+}
+
 // ---------- the day, hour by hour ----------
 export interface DayItem {
   kind: 'checkin' | 'checkout' | 'work' | 'break' | 'gap'

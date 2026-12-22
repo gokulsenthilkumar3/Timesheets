@@ -9,6 +9,7 @@ import { Settings } from './pages/Settings'
 import { Day } from './pages/Day'
 import { Palette, Command } from './Palette'
 import { Onboarding } from './Onboarding'
+import { IdlePrompt } from './IdlePrompt'
 import { CheckOutModal } from './CheckOut'
 import { Icon, useToast } from './ui'
 import { call, cmd, ymd } from './hooks'
@@ -77,6 +78,7 @@ export function App() {
       <main id="main" tabIndex={-1}><div className="page">{page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main>
       {pal && <Palette commands={commands} onClose={() => setPal(false)} />}
       {checkout && <CheckOutModal onClose={() => setCheckout(false)} />}
+      {!onboard && <IdlePrompt />}
       {onboard && <Onboarding onDone={() => setOnboard(false)} />}
     </div>
   )

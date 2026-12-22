@@ -27,6 +27,8 @@ contextBridge.exposeInMainWorld('ts', {
     transcribe: (samples: Float32Array) => ipcRenderer.invoke('voice:transcribe', samples),
     onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => on('voice-progress', cb)
   },
+  onIdle: (cb: () => void) => on('idle-away', cb),
+  testIdle: (v: number | null) => ipcRenderer.invoke('test:idle', v),
   onLockChanged: (cb: (l: boolean) => void) => on('lock-changed', cb),
   onChanged: (cb: () => void) => on('changed', cb),
   onNavigate: (cb: (p: string) => void) => on('navigate', cb),

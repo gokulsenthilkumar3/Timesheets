@@ -24,6 +24,8 @@ declare global {
         transcribe: (samples: Float32Array) => Promise<{ text: string; silent?: boolean; ms: number }>
         onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => () => void
       }
+      onIdle: (cb: () => void) => () => void
+      testIdle: (v: number | null) => Promise<boolean>
       onLockChanged: (cb: (l: boolean) => void) => () => void
       onChanged: (cb: () => void) => () => void
       onNavigate: (cb: (p: string) => void) => () => void

@@ -6,6 +6,8 @@ import * as api from './api'
 import { tick } from './scheduler'
 import * as lock from './lock'
 import * as voice from './voice'
+import { initIdle } from './idle'
+import { fmtDur } from '../core/time'
 import icon from '../../resources/icon.png?asset'
 
 let win: BrowserWindow | null = null
@@ -96,7 +98,7 @@ function registerIpc() {
     const fn = (api as Record<string, unknown>)[name]
     if (typeof fn !== 'function') throw new Error(`Unknown api: ${name}`)
     const r = fn(...args)
-    if (!/^(get|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
+    if (!/^(get|getIdlePending|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
       BrowserWindow.getAllWindows().forEach(w => w.webContents.send('changed')); ipcMain.emit('tray:refresh')
     }
     return r
@@ -158,6 +160,11 @@ app.whenReady().then(() => {
   const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today')) } catch (e) { console.error('tick', e) } }
   try { api.purgeTrash(30) } catch (e) { console.error('purge', e) }   // trash keeps deleted entries 30 days
   setInterval(run, 30_000); setTimeout(run, 3_000)
+  // away detection: when the user returns after a long idle/lock/sleep, bring the app forward and ask what to do with that time
+  initIdle(seconds => {
+    broadcast('idle-away'); showMain()
+    if (Notification.isSupported()) { const n = new Notification({ title: 'Welcome back', body: `You were away for ${fmtDur(seconds)}. Choose what to do with that time.` }); n.on('click', () => showMain()); n.show() }
+  })
   powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
   // daily automatic backup, shortly after start
   setTimeout(() => { try { backup() } catch (e) { console.error('backup', e) } }, 20_000)

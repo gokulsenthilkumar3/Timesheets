@@ -179,3 +179,21 @@ Electron + React + TS + SQLite; local-only; three-hours model (present/logged/co
 **Verified:** 88 unit/integration tests (incl. the lunch / 30-second-gap example and the v1 migration); in the built app: Start 14:00 + End 15:00:30 gives `1h 30s`, Start + `45m` gives the end, a second session on tomorrow gives a 2-day series (`3h 00m 30s`), the Day log lists each step to the second, no horizontal overflow from 1200 down to 320 px, and no AM/PM anywhere.
 
 **Limits:** gaps shorter than 15 s are not shown; a session cannot be entered as "22:00 to 01:00" in one row (add one on each date, or it is split if saved that way via the API); the date picker itself still uses the Windows date format; editing one day of a multi-day task goes through the whole-task dialog; no real-human testing of the form's ergonomics.
+
+## 16. Away (idle) detection (added)
+**Goal:** stop a forgotten timer or a long lunch from inflating hours, without ever deleting time silently.
+
+| Decision | Choice | Why |
+|---|---|---|
+| Signal | `powerMonitor.getSystemIdleTime()` every 5 s + lock/suspend/unlock/resume events | OS-level, works with the window hidden in the tray; no keylogging (only a counter) |
+| Logic | pure `IdleTracker` (`core/idle.ts`), 10 unit tests | lock, sleep, short locks, thresholds are easy to get wrong |
+| Away start | the LAST INPUT (not when it was noticed); a lock after a long idle counts from the last input | the question shows the real length |
+| When | only while checked in, not checked out, not on a break | otherwise there is nothing to correct |
+| Threshold | Settings, default 10 min, 0 = off; locks/sleeps shorter than it are silent | avoids nagging |
+| Answer | Keep / Remove from timer / Break ("Away") / Log other work; Esc = Keep | safe default; remove only on an explicit choice |
+| Remove from timer | the running session ends at the away start and a new one begins at the return on the same task; if the timer began during the away time it starts at the return; across midnight the timer just ends | totals stay exact, no orphan time |
+| Persistence | unanswered periods stored in settings (max 5) | survives restarts and the PIN lock |
+| Surfacing | window comes forward + a Windows toast "Welcome back" | the app may be hidden in the tray |
+
+**Verified:** 107 tests (10 tracker, 9 resolution incl. across midnight); in the built app via a test-only hook (`--ts-test-hooks`, counts up like the real counter): prompt on return, Esc keeps, Remove splits the timer (18 min kept, away removed, timer running again), Break records "Away", silent on a break and when set to 0.
+**Not verified / limits:** the real Windows idle counter, lock and sleep events were never exercised (only the logic with simulated inputs); calls, screen-share and reading have no input and will look idle (raise the delay); a screen locked by a screensaver with the PIN lock may show the prompt after unlock only.
