@@ -25,3 +25,5 @@ npm test           # 34 unit/integration tests
 - Import your old `log.csv` from Reports -> "Import old log.csv".
 - Build the installer with `npm run dist` (output `app/dist/Timesheets Setup 0.1.0.exe`); `npm run pack` gives an unpacked folder. "Start with Windows" in Settings only makes sense from the installed app, not `npm run dev`.
 - Design/decisions: `docs/DESIGN.md`. Schema: `docs/schema.sql` (the app loads it directly).
+- **PIN lock** (Settings -> Security): scrypt-hashed PIN; locks at app start, when Windows locks the screen, after being hidden in the tray for N minutes, or via tray "Lock now". While locked, every data call is refused by the main process, and wrong PINs are rate-limited. It is an app lock, not disk encryption (the .db file is not encrypted; use BitLocker).
+- **Icon**: regenerate with `cd app && npx electron build/make-icon.cjs` (writes `resources/icon.png` and `build/icon.ico`).

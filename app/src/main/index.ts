@@ -4,11 +4,18 @@ import { writeFileSync, readFileSync, copyFileSync, mkdirSync, readdirSync, unli
 import { openDb, dbPath, getDb } from './db'
 import * as api from './api'
 import { tick } from './scheduler'
+import * as lock from './lock'
+import icon from '../../resources/icon.png?asset'
 
 let win: BrowserWindow | null = null
 let quick: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+let hiddenAt: number | null = null
+
+/** Wrap an IPC handler so it refuses to run while the app is locked. */
+const guard = <A extends unknown[], R>(fn: (...a: A) => R) => (...a: A): R => { if (lock.isLocked()) throw new Error('LOCKED'); return fn(...a) }
+const broadcast = (ch: string, ...a: unknown[]) => BrowserWindow.getAllWindows().forEach(w => w.webContents.send(ch, ...a))
 
 if (!app.requestSingleInstanceLock()) app.quit()
 app.on('second-instance', () => showMain())
@@ -19,7 +26,7 @@ function load(w: BrowserWindow, hash = '') {
 }
 function makeWindow(opts: Electron.BrowserWindowConstructorOptions, hash = ''): BrowserWindow {
   const w = new BrowserWindow({
-    show: false, backgroundColor: '#0f1115', autoHideMenuBar: true,
+    show: false, backgroundColor: '#0f1115', autoHideMenuBar: true, icon,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
     ...opts
   })
@@ -30,9 +37,11 @@ function makeWindow(opts: Electron.BrowserWindowConstructorOptions, hash = ''): 
   return w
 }
 function showMain(page?: string) {
+  if (hiddenAt !== null && Date.now() - hiddenAt >= lock.autoLockMinutes() * 60_000) lock.lockNow()
+  hiddenAt = null
   if (!win || win.isDestroyed()) {
     win = makeWindow({ width: 1100, height: 760, title: 'Timesheets' })
-    win.on('close', e => { if (!quitting) { e.preventDefault(); win!.hide() } }) // keep running in tray for reminders
+    win.on('close', e => { if (!quitting) { e.preventDefault(); hiddenAt = Date.now(); win!.hide() } }) // keep running in tray for reminders
     win.once('ready-to-show', () => win!.show())
   } else { win.show(); win.focus() }
   if (page) win.webContents.send('navigate', page)
@@ -45,19 +54,19 @@ function showQuick() {
 }
 
 function buildTray() {
-  const icon = nativeImage.createFromDataURL('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAMklEQVR4nGNgGAXDAfxnYGD4T4rm/0wMDAz/GUjUPOoBkgFJmkc9QDIgSfOoB0gGJGkGAEPYAAEBiqvOAAAAAElFTkSuQmCC')
-  tray = new Tray(icon)
+  tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
   tray.setToolTip('Timesheets')
   const refresh = () => {
-    const t = api.today()
+    const t = lock.isLocked() ? { day: null, onBreak: false, running: null } as any : api.today()
     tray!.setContextMenu(Menu.buildFromTemplate([
       { label: 'Open Timesheets', click: () => showMain() },
       { label: 'Quick add…  (Ctrl+Alt+L)', click: showQuick },
       { type: 'separator' },
-      { label: t.day?.checkin_at ? 'Check in (done)' : 'Check in', enabled: !t.day?.checkin_at, click: () => { api.checkIn(); refresh(); win?.webContents.send('changed') } },
-      { label: 'Check out', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { api.checkOut(); refresh(); win?.webContents.send('changed') } },
-      { label: t.onBreak ? 'End break' : 'Start break', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { t.onBreak ? api.endBreak() : api.startBreak(); refresh(); win?.webContents.send('changed') } },
-      { label: t.running ? `Stop timer (${t.running.title})` : 'No timer running', enabled: !!t.running, click: () => { api.stopTimer(); refresh(); win?.webContents.send('changed') } },
+      { label: t.day?.checkin_at ? 'Check in (done)' : 'Check in', enabled: !t.day?.checkin_at, click: () => { if (lock.isLocked()) return showMain(); api.checkIn(); refresh(); win?.webContents.send('changed') } },
+      { label: 'Check out', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); api.checkOut(); refresh(); win?.webContents.send('changed') } },
+      { label: t.onBreak ? 'End break' : 'Start break', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); t.onBreak ? api.endBreak() : api.startBreak(); refresh(); win?.webContents.send('changed') } },
+      { label: t.running ? `Stop timer${lock.isLocked() ? '' : ` (${t.running.title})`}` : 'No timer running', enabled: !!t.running, click: () => { if (lock.isLocked()) return showMain(); api.stopTimer(); refresh(); win?.webContents.send('changed') } },
+      { label: 'Lock now', enabled: lock.hasPin() && !lock.isLocked(), click: () => lock.lockNow() },
       { type: 'separator' },
       { label: 'Quit', click: () => { quitting = true; app.quit() } }
     ]))
@@ -82,6 +91,7 @@ function backup(): string {
 function registerIpc() {
   // Whitelist: only exported functions of api.ts are callable by name.
   ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => {
+    if (lock.isLocked()) throw new Error('LOCKED')
     const fn = (api as Record<string, unknown>)[name]
     if (typeof fn !== 'function') throw new Error(`Unknown api: ${name}`)
     const r = fn(...args)
@@ -90,16 +100,22 @@ function registerIpc() {
     }
     return r
   })
-  ipcMain.handle('export:save', async (_e, defaultName: string, content: string) => {
+  ipcMain.handle('export:save', guard(async (_e, defaultName: string, content: string) => {
     const r = await dialog.showSaveDialog({ defaultPath: defaultName }); if (r.canceled || !r.filePath) return null
     writeFileSync(r.filePath, content, 'utf8'); return r.filePath
-  })
-  ipcMain.handle('import:csv', async () => {
+  }))
+  ipcMain.handle('import:csv', guard(async () => {
     const r = await dialog.showOpenDialog({ filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] })
     if (r.canceled) return 0
     return api.importLegacyCsv(readFileSync(r.filePaths[0], 'utf8'))
-  })
-  ipcMain.handle('backup:now', () => backup())
+  }))
+  ipcMain.handle('lock:state', () => lock.state())
+  ipcMain.handle('lock:unlock', (_e, pin: string) => lock.unlock(String(pin ?? '')))
+  ipcMain.handle('lock:now', () => lock.lockNow())
+  ipcMain.handle('lock:set', (_e, n: string, cur?: string) => { if (lock.isLocked()) return { ok: false, error: 'Locked' }; return lock.setPin(String(n ?? ''), cur) })
+  ipcMain.handle('lock:remove', (_e, cur: string) => { if (lock.isLocked()) return { ok: false, error: 'Locked' }; return lock.removePin(String(cur ?? '')) })
+  ipcMain.handle('lock:setAfter', (_e, min: number) => { if (lock.isLocked()) return false; api.setSetting('lock_after_min', String(Math.max(0, Math.round(+min || 0)))); return true })
+  ipcMain.handle('backup:now', guard(() => backup()))
   ipcMain.handle('quick:close', () => { quick?.hide() })
   ipcMain.handle('autostart:set', (_e, on: boolean) => { app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin })
   ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin)
@@ -108,13 +124,14 @@ function registerIpc() {
 app.whenReady().then(() => {
   app.setAppUserModelId('com.personal.timesheets')
   openDb(dbPath())
+  lock.initLock(); lock.onLockChange(l => { broadcast('lock-changed', l); ipcMain.emit('tray:refresh') })
   registerIpc()
   buildTray()
   showMain()
   globalShortcut.register('Control+Alt+L', showQuick)
   const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today')) } catch (e) { console.error('tick', e) } }
   setInterval(run, 30_000); setTimeout(run, 3_000)
-  powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run)
+  powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
   // daily automatic backup, shortly after start
   setTimeout(() => { try { backup() } catch (e) { console.error('backup', e) } }, 20_000)
 })

@@ -234,8 +234,10 @@ export function missingDays(from: string, to: string): string[] {
 }
 
 // ---------- settings / reminders / reviews ----------
-export function getSettings() { return Object.fromEntries(all('SELECT key,value FROM setting').map(r => [r.key, r.value])) }
+const PROTECTED = /^pin_/   // security keys are managed only by lock.ts, never via the generic settings API
+export function getSettings() { return Object.fromEntries(all('SELECT key,value FROM setting').filter(r => !PROTECTED.test(r.key)).map(r => [r.key, r.value])) }
 export function setSetting(key: string, value: string) {
+  if (PROTECTED.test(key)) throw new Error('Protected setting')
   run('INSERT INTO setting(key,value) VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value', key, value); return getSettings()
 }
 export const listReminders = () => all('SELECT * FROM reminder ORDER BY id')

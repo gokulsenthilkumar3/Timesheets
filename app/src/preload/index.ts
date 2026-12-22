@@ -13,6 +13,13 @@ contextBridge.exposeInMainWorld('ts', {
   closeQuick: () => ipcRenderer.invoke('quick:close'),
   setAutostart: (on: boolean) => ipcRenderer.invoke('autostart:set', on),
   getAutostart: () => ipcRenderer.invoke('autostart:get'),
+  lockState: () => ipcRenderer.invoke('lock:state'),
+  unlock: (pin: string) => ipcRenderer.invoke('lock:unlock', pin),
+  lockNow: () => ipcRenderer.invoke('lock:now'),
+  setPin: (n: string, cur?: string) => ipcRenderer.invoke('lock:set', n, cur),
+  removePin: (cur: string) => ipcRenderer.invoke('lock:remove', cur),
+  setLockAfter: (min: number) => ipcRenderer.invoke('lock:setAfter', min),
+  onLockChanged: (cb: (l: boolean) => void) => on('lock-changed', cb),
   onChanged: (cb: () => void) => on('changed', cb),
   onNavigate: (cb: (p: string) => void) => on('navigate', cb),
   onFocus: (cb: () => void) => on('focus', cb)
