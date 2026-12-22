@@ -213,3 +213,7 @@ Electron + React + TS + SQLite; local-only; three-hours model (present/logged/co
 | Day log | unlogged gaps shown from 5 s (was 15 s) |
 
 **Still not fixable from here:** testing with real human speech and accents, a screen-reader session, code signing (needs a paid certificate), and disk encryption (the PIN is a lock, not encryption).
+
+## 18. Test coverage (added)
+`npm run coverage`. 148 tests. Measured line coverage of the logic: `core/` 97-100%, `api.ts` 96%, `scheduler.ts` 100%, `voice.ts` 98%, `main/idle.ts` 100%, `lock.ts` 96%, `db.ts` 87%. Not unit-tested: `main/index.ts` (window/tray/IPC wiring) and `voiceWorker.ts` (the real Whisper model); both are exercised only by the end-to-end runs in the packaged app. The React screens have no unit tests; they are covered by end-to-end runs (entry forms, sessions, day log, undo, lock, reminders, idle prompt).
+`channels.test.ts` forces every exported api function to be declared a read or a write. It caught `openDays` being treated as a write, so the Today page refreshed itself in a loop (about 2 CPU cores idle). Fixed: 14.7 -> 0.09 CPU-seconds per 8 idle seconds.

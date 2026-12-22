@@ -1,3 +1,4 @@
+import { isReadCall } from './channels'
 import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell, session } from 'electron'
 import { join } from 'node:path'
 import { writeFileSync, readFileSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs'
@@ -119,7 +120,7 @@ function registerIpc() {
     const fn = (api as Record<string, unknown>)[name]
     if (typeof fn !== 'function') throw new Error(`Unknown api: ${name}`)
     const r = fn(...args)
-    if (!/^(get|getIdlePending|getSnoozes|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
+    if (!isReadCall(name)) {   // any write -> refresh all windows
       BrowserWindow.getAllWindows().forEach(w => w.webContents.send('changed')); ipcMain.emit('tray:refresh')
     }
     return r
