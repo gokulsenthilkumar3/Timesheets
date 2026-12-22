@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '.' } }))
-import { openDb } from './main/db'
+import { openDb, getDb } from './main/db'
 import * as api from './main/api'
 
 beforeEach(() => { openDb(':memory:') })
@@ -97,5 +97,50 @@ describe('insights weekly numbers', () => {
     api.saveEntry({ title: 'a', minutes: 480, local_date: '2026-12-14' }); api.saveEntry({ title: 'b', minutes: 360, local_date: '2026-12-15' })
     const r = api.insights('2026-12-01', '2026-12-31')
     expect(r.avgPresentPerDayMin).toBe(420); expect(r.avgPresentPerWeekMin).toBe(2100)
+  })
+})
+
+describe('review fixes', () => {
+  it('rejects unknown table names (SQL injection via IPC)', () => {
+    expect(() => api.addLookup('project; DROP TABLE entry' as any, 'x')).toThrow('Bad table')
+    expect(() => api.archiveLookup('entry' as any, 1)).toThrow('Bad table')
+    expect(() => api.addLookup('constructor' as any, 'x')).toThrow('Bad table')
+    api.addLookup('project', 'Fine'); expect(api.lists().projects.map((p: any) => p.name)).toContain('Fine')
+  })
+  it('blank or zero target hours falls back to 8h', () => {
+    api.setSetting('target_hours_per_day', ''); expect(api.today().targetMin).toBe(480)
+    api.setSetting('target_hours_per_day', '0'); expect(api.today().targetMin).toBe(480)
+    api.setSetting('target_hours_per_day', '6.5'); expect(api.today().targetMin).toBe(390)
+  })
+  it('pin_* settings cannot be written or read through the settings api', () => {
+    expect(() => api.setSetting('pin_hash', 'x')).toThrow('Protected')
+    getDb().prepare("INSERT INTO setting(key,value) VALUES ('pin_hash','secret')").run()
+    expect(Object.keys(api.getSettings()).some(k => k.startsWith('pin_'))).toBe(false)
+  })
+  it('a timer left running overnight is capped at the end of its own day', () => {
+    api.saveEntry({ title: 'forgot to stop', start_at: new Date(2026, 11, 10, 17, 0).toISOString(), end_at: null, local_date: '2026-12-10' })
+    api.stopTimer()                                   // "now" is days later
+    const e = api.listEntries({ from: '2026-12-10', to: '2026-12-10' })[0]
+    expect(e.minutes).toBeGreaterThan(6 * 60); expect(e.minutes).toBeLessThanOrEqual(7 * 60)   // 17:00 -> 23:59
+  })
+  it('openDays finds forgotten check-outs; closeDay closes day, timer and break, and validates', () => {
+    const db = getDb()
+    db.prepare("INSERT INTO work_day(local_date,checkin_at) VALUES ('2026-12-10', ?)").run(new Date(2026, 11, 10, 9, 0).toISOString())
+    expect(api.openDays().map((d: any) => d.local_date)).toEqual(['2026-12-10'])
+    api.saveEntry({ title: 't', start_at: new Date(2026, 11, 10, 15, 0).toISOString(), end_at: null, local_date: '2026-12-10' })
+    expect(() => api.closeDay('2026-12-10', '08:00')).toThrow('after check-in')
+    expect(() => api.closeDay('2026-12-10', '6pm')).toThrow('HH:MM')
+    expect(() => api.closeDay('2026-12-09', '18:00')).toThrow('no check-in')
+    expect(api.closeDay('2026-12-10', '18:00')).toEqual([])
+    const e = api.listEntries({ from: '2026-12-10', to: '2026-12-10' })[0]
+    expect(e.minutes).toBe(180); expect(e.end_at).toBeTruthy()
+    const d = api.day('2026-12-10'); expect(d.day!.checkout_at).toBeTruthy(); expect(d.day!.checkout_edited).toBe(1); expect(d.presentMin).toBe(9 * 60)
+  })
+  it('database stays consistent after a busy session (integrity + foreign keys)', () => {
+    api.checkIn(); api.startBreak(); api.endBreak(); api.startTimer({ title: 'x', project: 'P' }); api.stopTimer()
+    const e = api.saveEntry({ title: 'y', minutes: 5, tags: ['a', 'b'] }); api.deleteEntry(e.id as number); api.restoreEntry(e.id as number); api.checkOut('done', 3)
+    const db = getDb()
+    expect((db.prepare('PRAGMA integrity_check').get() as any).integrity_check).toBe('ok')
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
   })
 })

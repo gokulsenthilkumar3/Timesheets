@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('ts', {
   call: (name: string, ...args: unknown[]) => ipcRenderer.invoke('api', name, ...args),
   saveText: (name: string, content: string) => ipcRenderer.invoke('export:save', name, content),
   importCsv: () => ipcRenderer.invoke('import:csv'),
+  testNotification: () => ipcRenderer.invoke('notify:test'),
   backupNow: () => ipcRenderer.invoke('backup:now'),
   closeQuick: () => ipcRenderer.invoke('quick:close'),
   setAutostart: (on: boolean) => ipcRenderer.invoke('autostart:set', on),

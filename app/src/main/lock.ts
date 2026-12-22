@@ -15,7 +15,11 @@ export const isLocked = () => locked && hasPin()
 export const onLockChange = (cb: (l: boolean) => void) => { onChange = cb }
 export const autoLockMinutes = () => Number(getKey('lock_after_min') ?? 5)
 
-export function initLock() { locked = hasPin() }          // locked at every app start if a PIN exists
+export function initLock() {
+  locked = hasPin()
+  failures = Number(getKey('pin_fail') ?? 0); blockedUntil = Number(getKey('pin_block_until') ?? 0)   // survive restarts (no reset-by-relaunch)
+}
+const saveFails = () => { putKey('pin_fail', String(failures)); putKey('pin_block_until', String(blockedUntil)) }          // locked at every app start if a PIN exists
 export function lockNow(): boolean { if (!hasPin()) return false; locked = true; onChange(true); return true }
 
 export function state() { return { hasPin: hasPin(), locked: isLocked(), retryInMs: Math.max(0, blockedUntil - Date.now()) } }
@@ -24,8 +28,8 @@ export function unlock(pin: string): { ok: boolean; error?: string; retryInMs?: 
   if (!hasPin()) { locked = false; return { ok: true } }
   const wait = blockedUntil - Date.now()
   if (wait > 0) return { ok: false, error: 'Too many attempts', retryInMs: wait }
-  if (verifyPin(pin, getKey('pin_hash')!)) { failures = 0; locked = false; onChange(false); return { ok: true } }
-  failures++; const ms = lockoutMs(failures); blockedUntil = ms ? Date.now() + ms : 0
+  if (verifyPin(pin, getKey('pin_hash')!)) { failures = 0; blockedUntil = 0; saveFails(); locked = false; onChange(false); return { ok: true } }
+  failures++; const ms = lockoutMs(failures); blockedUntil = ms ? Date.now() + ms : 0; saveFails()
   return { ok: false, error: 'Wrong PIN', retryInMs: ms }
 }
 

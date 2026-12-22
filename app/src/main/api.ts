@@ -3,13 +3,22 @@ import { localDate, minutesBetween, presentMinutes, coverage, weekStart, median,
 
 type Row = Record<string, any>
 const nowIso = () => new Date().toISOString()
+
 const all = (sql: string, ...p: any[]) => getDb().prepare(sql).all(...p) as Row[]
 const get = (sql: string, ...p: any[]) => getDb().prepare(sql).get(...p) as Row | undefined
 const run = (sql: string, ...p: any[]) => getDb().prepare(sql).run(...p)
 
+/** Target minutes per day; falls back to 8h if the setting is blank/invalid/<=0. */
+function targetMinutes(): number {
+  const h = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value)
+  return (Number.isFinite(h) && h > 0 && h <= 24 ? h : 8) * 60
+}
+
 // ---------- lookups ----------
 const LOOKUPS = { project: 'project', category: 'category', source: 'source' } as const
 type Lookup = keyof typeof LOOKUPS
+/** Table names are interpolated into SQL, so anything coming over IPC must be whitelisted first. */
+function lookupTable(t: unknown): Lookup { if (typeof t === 'string' && Object.prototype.hasOwnProperty.call(LOOKUPS, t)) return t as Lookup; throw new Error('Bad table') }
 
 export const PALETTE = ['#5aa2ff', '#3ecf8e', '#f5b84b', '#ff7a90', '#b48cff', '#4fd1c5', '#ff9f5a', '#8bc34a', '#e879f9', '#94a3b8']
 const nextColor = (table: 'project' | 'category') => PALETTE[Number(get(`SELECT COUNT(*) c FROM ${table} WHERE color IS NOT NULL`)!.c) % PALETTE.length]
@@ -29,7 +38,7 @@ function ensureColors() {
     for (const r of all(`SELECT id FROM ${t} WHERE color IS NULL ORDER BY id`)) run(`UPDATE ${t} SET color=? WHERE id=?`, nextColor(t), r.id)
 }
 export function setColor(table: 'project' | 'category', id: number, color: string) {
-  if (table !== 'project' && table !== 'category') throw new Error('Bad table')
+  if (table !== 'project' && table !== 'category') throw new Error('Bad table')   // (source has no colour column)
   if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error('Bad colour')
   run(`UPDATE ${table} SET color=? WHERE id=?`, color, id); return lists()
 }
@@ -42,8 +51,8 @@ export function lists() {
     sources: all('SELECT id,name FROM source WHERE is_archived=0 ORDER BY name')
   }
 }
-export function addLookup(table: Lookup, name: string) { lookupId(table, name); return lists() }
-export function archiveLookup(table: Lookup, id: number) { run(`UPDATE ${table} SET is_archived=1 WHERE id=?`, id); return lists() }
+export function addLookup(table: Lookup, name: string) { lookupId(lookupTable(table), name); return lists() }
+export function archiveLookup(table: Lookup, id: number) { run(`UPDATE ${lookupTable(table)} SET is_archived=1 WHERE id=?`, id); return lists() }
 
 // ---------- days ----------
 function ensureDay(date: string): Row {
@@ -92,6 +101,29 @@ export function reopenDay() {
   return today()
 }
 
+/** Past days that were checked in but never checked out. */
+export function openDays() {
+  return all('SELECT local_date, checkin_at FROM work_day WHERE checkin_at IS NOT NULL AND checkout_at IS NULL AND local_date < ? ORDER BY local_date', localDate())
+}
+/** Close a forgotten day at HH:MM (marked as manually edited). Also ends that day's timer/breaks at the same time. */
+export function closeDay(date: string, hhmm: string) {
+  if (!/^\d{2}:\d{2}$/.test(hhmm)) throw new Error('Time must be HH:MM')
+  const d = get('SELECT * FROM work_day WHERE local_date=?', date)
+  if (!d?.checkin_at) throw new Error('That day has no check-in')
+  const at = new Date(`${date}T${hhmm}`)
+  if (Number.isNaN(+at) || at.toISOString() <= d.checkin_at) throw new Error('Check-out must be after check-in')
+  const iso = at.toISOString()
+  return tx(() => {
+    for (const e of all('SELECT id,start_at FROM entry WHERE local_date=? AND start_at IS NOT NULL AND end_at IS NULL AND deleted_at IS NULL', date)) {
+      const end = iso > e.start_at ? iso : new Date(Date.parse(e.start_at) + 60000).toISOString()
+      run('UPDATE entry SET end_at=?, minutes=?, updated_at=? WHERE id=?', end, minutesBetween(e.start_at, end), nowIso(), e.id)
+    }
+    closeBreaks(d.id, iso)
+    run('UPDATE work_day SET checkout_at=?, checkout_edited=1 WHERE id=?', iso, d.id)
+    return openDays()
+  })
+}
+
 export function setDayType(date: string, dayType: string) {
   ensureDay(date); run('UPDATE work_day SET day_type=? WHERE local_date=?', dayType, date); return day(date)
 }
@@ -119,7 +151,7 @@ export function day(date: string) {
   const running = entries.find(e => e.start_at && !e.end_at) ?? null
   const loggedMin = entries.reduce((s, e) => s + (e.end_at || !e.start_at ? e.minutes : minutesBetween(e.start_at, nowIso())), 0)
   const present = presentMinutes(d?.checkin_at ?? null, d?.checkout_at ?? null, breaks as any)
-  const target = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value ?? 8) * 60
+  const target = targetMinutes()
   return { date, day: d ?? null, breaks, entries, running, loggedMin, presentMin: present, coverage: coverage(loggedMin, present), targetMin: target,
            onBreak: breaks.some(b => !b.end_at) }
 }
@@ -175,7 +207,11 @@ export function toggleStar(id: number) { run('UPDATE entry SET is_achievement = 
 // ---------- timer ----------
 function stopTimerInternal(at = nowIso()) {
   const r = get('SELECT * FROM entry WHERE start_at IS NOT NULL AND end_at IS NULL AND deleted_at IS NULL')
-  if (r) run('UPDATE entry SET end_at=?, minutes=?, updated_at=? WHERE id=?', at, minutesBetween(r.start_at, at), nowIso(), r.id)
+  if (!r) return
+  // A timer left running overnight must not swallow the next day: cap it at the end of the day it started on.
+  const cap = new Date(`${r.local_date}T23:59:59`).toISOString()
+  const end = at > cap ? cap : at
+  run('UPDATE entry SET end_at=?, minutes=?, updated_at=? WHERE id=?', end, minutesBetween(r.start_at, end), nowIso(), r.id)
 }
 export function startTimer(i: Omit<EntryInput, 'minutes' | 'start_at' | 'end_at'>) {
   return tx(() => {
@@ -229,7 +265,7 @@ export function insights(from: string, to: string) {
       FROM entry e ${join} WHERE e.deleted_at IS NULL AND e.local_date BETWEEN ? AND ? GROUP BY x.id ORDER BY minutes DESC`, from, to)
   const wk = new Map<number, number[]>()
   for (const d of counted) { const k = (new Date(d.local_date + 'T00:00').getDay() + 6) % 7; wk.set(k, [...(wk.get(k) ?? []), d.present]) }
-  const target = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value ?? 8) * 60
+  const target = targetMinutes()
   // this week vs last week (by logged-or-present minutes of counted days)
   const thisWk = weekStart(todayStr); const lastWk = weekStart(new Date(new Date(thisWk + 'T00:00').getTime() - 864e5).toISOString().slice(0, 10))
   // compare like with like: last week only up to the same weekday as today's position in this week
@@ -270,7 +306,7 @@ export function weekGrid(start: string) {
   }
   const list = [...rows.values()].sort((a, b) => b.total - a.total)
   const dayTotals = dates.map((_, i) => list.reduce((s, r) => s + r.cells[i], 0))
-  const target = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value ?? 8) * 60
+  const target = targetMinutes()
   const wd = String(get("SELECT value FROM setting WHERE key='workdays'")?.value ?? '1,2,3,4,5').split(',').map(Number)
   return { start, dates, rows: list, dayTotals, grandTotal: dayTotals.reduce((a, b) => a + b, 0), targetMin: target,
            workdays: dates.map(d => wd.includes(new Date(d + 'T00:00').getDay() || 7)) }

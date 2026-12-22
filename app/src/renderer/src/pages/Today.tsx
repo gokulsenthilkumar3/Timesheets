@@ -40,6 +40,7 @@ export function Today() {
   useEffect(() => { const i = setInterval(() => { setTick(x => x + 1); reload() }, 30_000); return () => clearInterval(i) }, [reload])
   const from = new Date(Date.now() - 14 * 864e5).toISOString().slice(0, 10)
   const [miss] = useData<string[]>('missingDays', from, ymd())
+  const [open, reloadOpen] = useData<any[]>('openDays'); const [closeAt, setCloseAt] = useState('18:30')
   useEffect(() => { if (t?.day?.planned_note != null && planSaved === null) { setPlan(t.day.planned_note); setPlanSaved(t.day.planned_note) } }, [t])
   if (!t) return null
   const d = t.day; const inn = !!d?.checkin_at; const out = !!d?.checkout_at
@@ -60,6 +61,9 @@ export function Today() {
       </div>
     </div>
 
+    {open?.map(o => <div className="banner" key={o.local_date}><Icon name="alert" /><span><b>{fmtDate(o.local_date)}</b> was never checked out. Close it at</span>
+      <input type="time" aria-label="Check-out time" value={closeAt} onChange={e => setCloseAt(e.target.value)} style={{ width: 120 }} />
+      <button className="btn" onClick={() => call('closeDay', o.local_date, closeAt).then(() => { toast('Day closed', { kind: 'ok' }); reloadOpen(); reload() }).catch((e: any) => toast(e.message, { kind: 'bad' }))}>Close day</button></div>)}
     {miss && miss.length > 0 && <div className="banner"><Icon name="alert" /><span>No log for {miss.length} workday{miss.length > 1 ? 's' : ''}:</span>
       {miss.slice(-6).map(m => <button key={m} className="chip" onClick={() => setAdding(m)}>{fmtDate(m)}</button>)}</div>}
 

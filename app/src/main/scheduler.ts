@@ -32,5 +32,6 @@ export function tick(onClick: (rule: Rule) => void) {
     for (const r of due) getDb().prepare(`UPDATE reminder_fire SET outcome='acted' WHERE id=(SELECT MAX(id) FROM reminder_fire WHERE reminder_id=?)`).run(r.id)
     onClick(due[0])
   })
+  n.on('failed', (_e, err) => console.error('Notification failed:', err))
   n.show()
 }

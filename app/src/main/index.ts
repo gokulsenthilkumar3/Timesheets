@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell } from 'electron'
+import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { writeFileSync, readFileSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs'
 import { openDb, dbPath, getDb } from './db'
@@ -116,6 +116,14 @@ function registerIpc() {
   ipcMain.handle('lock:remove', (_e, cur: string) => { if (lock.isLocked()) return { ok: false, error: 'Locked' }; return lock.removePin(String(cur ?? '')) })
   ipcMain.handle('lock:setAfter', (_e, min: number) => { if (lock.isLocked()) return false; api.setSetting('lock_after_min', String(Math.max(0, Math.round(+min || 0)))); return true })
   ipcMain.handle('backup:now', guard(() => backup()))
+  ipcMain.handle('notify:test', guard(() => new Promise(res => {
+    // Resolves with whether Windows accepted the toast. Fails when the app has no Start-menu shortcut/AppUserModelID (e.g. unpacked dev copy).
+    let done = false; const fin = (r: { ok: boolean; error?: string }) => { if (!done) { done = true; res(r) } }
+    if (!Notification.isSupported()) return fin({ ok: false, error: 'Notifications are not supported here' })
+    const n = new Notification({ title: 'Timesheets', body: 'Test reminder. If you can see this, reminders work.' })
+    n.on('show', () => fin({ ok: true })); n.on('failed', (_e, err) => fin({ ok: false, error: String(err) }))
+    n.show(); setTimeout(() => fin({ ok: false, error: 'Windows did not confirm it. Check Focus Assist / notification settings, and use the installed app.' }), 4000)
+  })))
   ipcMain.handle('quick:close', () => { quick?.hide() })
   ipcMain.handle('autostart:set', (_e, on: boolean) => { app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin })
   ipcMain.handle('autostart:get', () => app.getLoginItemSettings().openAtLogin)
@@ -130,6 +138,7 @@ app.whenReady().then(() => {
   showMain()
   globalShortcut.register('Control+Alt+L', showQuick)
   const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today')) } catch (e) { console.error('tick', e) } }
+  try { api.purgeTrash(30) } catch (e) { console.error('purge', e) }   // trash keeps deleted entries 30 days
   setInterval(run, 30_000); setTimeout(run, 3_000)
   powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
   // daily automatic backup, shortly after start

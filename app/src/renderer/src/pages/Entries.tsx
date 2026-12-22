@@ -5,13 +5,14 @@ import { useData, daysAgo, ymd, hm, fmtDate } from '../hooks'
 import { Chips, Empty, Icon, Modal } from '../ui'
 
 const PRESETS = [{ v: 'today', label: 'Today' }, { v: '7', label: '7 days' }, { v: '30', label: '30 days' }, { v: '90', label: 'Quarter' }, { v: 'year', label: 'This year' }, { v: 'all', label: 'All time' }]
+const LIMIT = 1000
 const range = (p: string) => p === 'today' ? [ymd(), ymd()] : p === 'year' ? [`${new Date().getFullYear()}-01-01`, ymd()] : p === 'all' ? ['', ''] : [daysAgo(+p), ymd()]
 
 export function Entries() {
   const [preset, setPreset] = useState('30')
   const [f, setF] = useState({ q: '', project: '', category: '', source: '', starred: false, trash: false })
   const [from, to] = range(preset)
-  const [rows, reload] = useData<any[]>('listEntries', { ...f, from, to })
+  const [rows, reload] = useData<any[]>('listEntries', { ...f, from, to, limit: LIMIT })
   const [lists] = useData<any>('lists')
   const [edit, setEdit] = useState<any>(null); const [adding, setAdding] = useState(false)
   const search = useRef<HTMLInputElement>(null)
@@ -32,6 +33,7 @@ export function Entries() {
         {sel('project', 'All projects', lists?.projects)}{sel('category', 'All categories', lists?.categories)}{sel('source', 'All tools', lists?.sources)}
         <button className={'chip' + (f.starred ? ' on' : '')} aria-pressed={f.starred} onClick={() => set('starred', !f.starred)}><Icon name="star" size={13} fill={f.starred} /> Achievements</button>
         <button className={'chip' + (f.trash ? ' on' : '')} aria-pressed={f.trash} onClick={() => set('trash', !f.trash)}><Icon name="trash" size={13} /> Trash</button></div></div>
+    {rows && rows.length >= LIMIT && <div className="banner"><Icon name="alert" /> Showing the newest {LIMIT} entries. Narrow the date range or filters to see the rest (reports and CSV export include everything).</div>}
     {!rows?.length ? <div className="card"><Empty icon="search" title={f.trash ? 'Trash is empty' : 'No entries match'} hint="Try a wider date range or clear the filters." /></div> :
       Object.entries(days).map(([date, es]) => <div className="entries" key={date} style={{ marginBottom: 12 }}>
         <div className="dayhead">{fmtDate(date)} <span>{hm(es.reduce((s, e) => s + e.minutes, 0))} · {es.length} {es.length === 1 ? 'entry' : 'entries'}</span></div>

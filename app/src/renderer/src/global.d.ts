@@ -5,6 +5,7 @@ declare global {
       call: <T = any>(name: string, ...args: unknown[]) => Promise<T>
       saveText: (name: string, content: string) => Promise<string | null>
       importCsv: () => Promise<number>
+      testNotification: () => Promise<{ ok: boolean; error?: string }>
       backupNow: () => Promise<string>
       closeQuick: () => Promise<void>
       setAutostart: (on: boolean) => Promise<boolean>
