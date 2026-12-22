@@ -15,7 +15,9 @@ vi.mock('node:worker_threads', async () => {
 })
 import * as voice from './voice'
 
-const audio = (sec: number, amp = 0.3) => Float32Array.from({ length: Math.round(sec * voice.RATE) }, (_, i) => Math.sin(i / 20) * amp)
+// speech-like test audio: bursts of noise ("words") with quiet gaps, so it passes the speech detector
+const audio = (sec: number, amp = 0.3) => { const n = Math.round(sec * voice.RATE), o = new Float32Array(n); let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
+  for (let i = 0; i < n; i++) { const w = Math.max(0, Math.sin((i / voice.RATE) * 2 * Math.PI * 2.2)) ** 2; o[i] = (rnd() * 2 * w + rnd() * 0.02) * amp } return o }
 const install = (n: string) => { mkdirSync(join(h.dir, 'models'), { recursive: true }); writeFileSync(join(h.dir, 'models', `.installed-${n}`), 'x') }
 beforeEach(() => { h.dir = mkdtempSync(join(tmpdir(), 'tsv-')); h.spawned = 0; h.reply = (m, w) => w.emit('message', { id: m.id, text: ' hello   world ' }) })
 afterEach(() => { rmSync(h.dir, { recursive: true, force: true }) })
@@ -71,4 +73,22 @@ describe('voice engine (main process, worker faked)', () => {
     install('tiny.en'); mkdirSync(join(h.dir, 'models', 'onnx-community', 'whisper-tiny.en'), { recursive: true })
     voice.remove('tiny.en'); expect(existsSync(join(h.dir, 'models', '.installed-tiny.en'))).toBe(false); expect(existsSync(join(h.dir, 'models', 'onnx-community', 'whisper-tiny.en'))).toBe(false)
   })
+})
+
+describe('prepare(): speech detection that works for quiet microphones', () => {
+  // speech-like: words (modulated noise bursts) separated by quiet gaps, at a chosen peak level
+  const speech = (peak: number, sec = 3) => { const n = sec * 16000, o = new Float32Array(n); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
+    for (let i = 0; i < n; i++) { const t = i / 16000, word = Math.max(0, Math.sin(t * 2 * Math.PI * 2.2)) ** 2; o[i] = (rnd() * 2 * word + rnd() * 0.02) * peak } return o }
+  const flat = (amp: number, sec = 3) => { const n = sec * 16000, o = new Float32Array(n); let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5; for (let i = 0; i < n; i++) o[i] = rnd() * 2 * amp; return o }
+  const peakOf = (a: Float32Array) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0)
+  it('normal and loud speech is accepted untouched or lightly scaled', () => { expect(voice.prepare(speech(0.6)).silent).toBe(false) })
+  it('very quiet speech (peak 0.003, like a low-gain laptop mic) is accepted and brought up to a usable level', () => {
+    const r = voice.prepare(speech(0.003)); expect(r.silent).toBe(false); expect(peakOf(r.s)).toBeGreaterThan(0.5)
+  })
+  it('digital silence and a dead microphone are silent', () => { expect(voice.prepare(new Float32Array(48000)).silent).toBe(true); expect(voice.prepare(flat(0.0001)).silent).toBe(true) })
+  it('steady background noise is silent, at any volume (so nothing is invented from fan hum)', () => {
+    for (const a of [0.002, 0.02, 0.2]) expect(voice.prepare(flat(a)).silent, 'amp ' + a).toBe(true)
+  })
+  it('a clip that is too short to measure is silent', () => { expect(voice.prepare(new Float32Array(2000).fill(0.5)).silent).toBe(true) })
+  it('never clips: output stays within -1..1', () => { const r = voice.prepare(speech(0.4)); expect(peakOf(r.s)).toBeLessThanOrEqual(1) })
 })

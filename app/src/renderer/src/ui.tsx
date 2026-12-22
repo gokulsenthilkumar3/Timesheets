@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import { parseClock, fmtClockSec } from '../../core/time'
 import { createContext, ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
@@ -45,14 +46,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener('ts-error', onErr); window.removeEventListener('unhandledrejection', onRej) }
   }, [toast])
   return (<ToastCtx.Provider value={toast}>{children}
-    <div className="toasts" role="status" aria-live="polite">
+    {createPortal(<div className="toasts" role="status" aria-live="polite">
       {items.map(t => <div key={t.id} className={'toast ' + (t.opts?.kind ?? '')}>
         <span>{t.msg}</span>
         {t.opts?.actions?.map(a => <button key={a.label} className="btn" onClick={() => { a.run(); dismiss(t.id) }}>{a.label}</button>)}
         {t.opts?.undo && <button className="link" onClick={() => { t.opts!.undo!(); dismiss(t.id) }}><Icon name="undo" size={13} /> Undo</button>}
         <button className="iconbtn" aria-label="Dismiss" onClick={() => dismiss(t.id)}><Icon name="x" size={13} /></button>
       </div>)}
-    </div></ToastCtx.Provider>)
+    </div>, document.body)}</ToastCtx.Provider>)
 }
 
 // ---------- modal (focus moves in, is trapped, and returns to the trigger; Esc closes) ----------
@@ -80,9 +81,13 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
       else if (!e.shiftKey && (!inside || document.activeElement === l[l.length - 1])) { e.preventDefault(); l[0].focus() }
     }
     document.addEventListener('keydown', key, true)
-    return () => { document.removeEventListener('keydown', key, true); const p = prev.current as HTMLElement | null; if (p && p !== document.body && document.contains(p)) p.focus() }
+    // the page behind a dialog must not be reachable (screen reader virtual cursor, Tab, clicks): make it inert while any dialog is open
+    const root = document.getElementById('root'); const n = Number(root?.dataset.modals ?? 0) + 1
+    if (root) { root.dataset.modals = String(n); root.inert = true; root.setAttribute('aria-hidden', 'true') }
+    return () => { document.removeEventListener('keydown', key, true)
+      if (root) { const left = Number(root.dataset.modals ?? 1) - 1; root.dataset.modals = String(left); if (left <= 0) { root.inert = false; root.removeAttribute('aria-hidden'); delete root.dataset.modals } } const p = prev.current as HTMLElement | null; if (p && p !== document.body && document.contains(p)) p.focus() }
   }, [])
-  return (
+  return createPortal(
     <div className="overlay" onMouseDown={e => e.target === e.currentTarget && requestClose.current()}>
       <div className="modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ width }}>
         <div className="row" style={{ marginBottom: 12 }}><h2 id={titleId} style={{ margin: 0, fontSize: 17 }}>{title}</h2>
@@ -90,7 +95,7 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
         {ask && <div className="banner" role="alertdialog" aria-label="Discard changes?"><Icon name="alert" /><span>Discard your unsaved changes?</span>
           <button className="btn" autoFocus onClick={() => setAsk(false)}>Keep editing</button><button className="btn bad" onClick={() => close.current()}>Discard</button></div>}
         <DirtyCtx.Provider value={setDirty}>{children}</DirtyCtx.Provider>
-      </div></div>)
+      </div></div>, document.body)
 }
 
 // ---------- small pieces ----------

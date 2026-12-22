@@ -90,6 +90,6 @@ export function applyVocabulary(text: string, vocab: string): string {
 
 /** Whisper invents text for silence ("Thank you.", "[BLANK_AUDIO]"); drop those. */
 export function isNoise(text: string): boolean {
-  const t = text.toLowerCase().replace(/[^a-z\s\[\]_]/g, '').trim()
+  const t = text.toLowerCase().replace(/[^\p{L}\p{M}\s\[\]_]/gu, '').trim()      // letters of ANY script (Hindi, Tamil, Chinese, ...), not just a-z
   return !t || /^\[?\(?(blank_audio|silence|music|noise|inaudible)\)?\]?$/.test(t) || /^(you|thank you|thanks for watching|bye|okay)$/.test(t)
 }

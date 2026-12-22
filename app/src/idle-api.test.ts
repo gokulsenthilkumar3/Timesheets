@@ -71,7 +71,22 @@ describe('away periods', () => {
     expect(api.resolveIdle('nope', 'discard')).toHaveLength(1)
   })
   it('keeps at most the 5 newest questions', () => {
-    const now = Date.now(); for (let i = 0; i < 8; i++) api.recordAway(now - (100 - i) * MIN, now - (90 - i) * MIN)
+    const now = Date.now(); for (let i = 0; i < 8; i++) api.recordAway(now - (200 - i * 20) * MIN, now - (190 - i * 20) * MIN)
     expect(api.getIdlePending()).toHaveLength(5)
+  })
+})
+
+describe('the same absence is never asked twice', () => {
+  const T = Date.UTC(2026, 11, 21, 9, 0, 0)
+  it('an overlapping event is merged into the pending one (widest span)', () => {
+    api.recordAway(T, T + 565_000); const l = api.recordAway(T - 800, T + 580_000)
+    expect(l).toHaveLength(1); expect(l[0].seconds).toBe(581); expect(Date.parse(l[0].start)).toBe(T - 800); expect(Date.parse(l[0].end)).toBe(T + 580_000)
+  })
+  it('separate absences stay separate', () => {
+    api.recordAway(T, T + 700_000); const l = api.recordAway(T + 3_600_000, T + 3_600_000 + 900_000); expect(l).toHaveLength(2)
+  })
+  it('one event bridging two pending ones merges all three', () => {
+    api.recordAway(T, T + 700_000); api.recordAway(T + 1_000_000, T + 1_700_000); const l = api.recordAway(T + 500_000, T + 1_200_000)
+    expect(l).toHaveLength(1); expect(l[0].seconds).toBe(1700)
   })
 })

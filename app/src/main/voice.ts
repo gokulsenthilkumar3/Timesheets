@@ -8,6 +8,7 @@ import { applyVocabulary, isNoise } from '../core/spoken'
 export const MODELS = {
   'tiny': { id: 'onnx-community/whisper-tiny', mb: 41, note: 'Any language, fastest', multi: true },
   'base': { id: 'onnx-community/whisper-base', mb: 77, note: 'Any language, more accurate', multi: true },
+  'small': { id: 'onnx-community/whisper-small', mb: 249, note: 'Any language, best accuracy (slower; the only one usable for Hindi/Tamil)', multi: true },
   'tiny.en': { id: 'onnx-community/whisper-tiny.en', mb: 41, note: 'English only, fastest', multi: false },
   'base.en': { id: 'onnx-community/whisper-base.en', mb: 77, note: 'English only, more accurate (recommended)', multi: false }
 } as const
@@ -73,13 +74,25 @@ let worker: Worker | null = null, idle: NodeJS.Timeout | null = null, chain: Pro
 function stopWorker() { if (idle) clearTimeout(idle); idle = null; const w = worker; worker = null; w?.terminate() }
 app.on('will-quit', stopWorker)
 
-function prepare(samples: Float32Array): { s: Float32Array; silent: boolean } {
-  let peak = 0, sum = 0
-  for (let i = 0; i < samples.length; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v; sum += v * v }
-  const rms = Math.sqrt(sum / samples.length)
-  if (peak < 0.01 || rms < 0.002) return { s: samples, silent: true }
-  const gain = peak < 0.5 ? Math.min(8, 0.8 / peak) : 1          // quiet microphones transcribe poorly
-  if (gain > 1) { const o = new Float32Array(samples.length); for (let i = 0; i < o.length; i++) o[i] = samples[i] * gain; return { s: o, silent: false } }
+/**
+ * Decide whether a clip contains speech, and bring it to a level the model likes.
+ * Speech is detected by how much the loudness VARIES (loud words, quiet gaps), not by absolute volume: a quiet microphone
+ * still has that variation, while room hum / fan noise / digital silence is flat. Measured on real recordings: speech peaking
+ * at only 0.002-0.017 (-55 dBFS) was wrongly dropped by the old absolute-level gate.
+ */
+export function prepare(samples: Float32Array): { s: Float32Array; silent: boolean } {
+  let peak = 0
+  for (let i = 0; i < samples.length; i++) { const v = Math.abs(samples[i]); if (v > peak) peak = v }
+  if (peak < 0.0005) return { s: samples, silent: true }                       // digital silence / dead mic
+  const F = 480, frames: number[] = []                                          // 30 ms frames at 16 kHz
+  for (let i = 0; i + F <= samples.length; i += F) { let e = 0; for (let j = i; j < i + F; j++) e += samples[j] * samples[j]; frames.push(Math.sqrt(e / F)) }
+  if (frames.length < 8) return { s: samples, silent: true }
+  const sorted = [...frames].sort((x, y) => x - y)
+  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))]
+  const floor = Math.max(at(0.2), 1e-7), loud = at(0.95)
+  if (loud / floor < 3) return { s: samples, silent: true }                      // flat: noise or hum, not speech
+  const gain = peak < 0.5 ? Math.min(300, 0.8 / peak) : 1                       // quiet microphones transcribe poorly
+  if (gain > 1.05) { const o = new Float32Array(samples.length); for (let i = 0; i < o.length; i++) o[i] = Math.max(-1, Math.min(1, samples[i] * gain)); return { s: o, silent: false } }
   return { s: samples, silent: false }
 }
 

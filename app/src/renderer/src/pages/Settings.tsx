@@ -74,8 +74,9 @@ export function Settings() {
             : <button className="btn pri" onClick={() => { setDl({ name: m.name, pct: 0 }); window.ts.voice.install(m.name).then(x => { setVs(x); setDl(null); toast(`${m.name} ready. Try the mic on Today.`, { kind: 'ok' }) }).catch(e => { setDl(null); vErr(e) }) }}>Download ({m.mb} MB)</button>}
         </div>})}
       {vs?.models.find(m => m.name === vs.selected)?.multi && <label style={{ marginTop: 10, maxWidth: 360 }}>Language you speak
-        <select value={s.voice_lang ?? ''} onChange={e => put('voice_lang', e.target.value)}><option value="">Detect automatically</option>
+        <select value={s.voice_lang ?? ''} onChange={e => put('voice_lang', e.target.value)}><option value="">Detect automatically (unreliable for Indian languages: pick yours)</option>
           {['english', 'tamil', 'hindi', 'telugu', 'malayalam', 'kannada', 'marathi', 'bengali', 'urdu', 'spanish', 'french', 'german', 'portuguese', 'arabic', 'chinese', 'japanese'].map(l => <option key={l} value={l}>{l[0].toUpperCase() + l.slice(1)}</option>)}</select></label>}
+      {vs?.models.find(m => m.name === vs.selected)?.multi && <p className="mute small" style={{ maxWidth: 560 }}>Measured on real speech: English is accurate with every model. Tamil and Hindi are only usable with the <b>Small</b> model (249 MB, slower); the Tiny and Base any-language models mostly fail on them.</p>}
       <label style={{ marginTop: 14 }}>Words it gets wrong (one per line, <code>heard = write this</code>)
         <textarea rows={4} value={s.voice_vocab ?? ''} onChange={e => put('voice_vocab', e.target.value)} placeholder={'forever green = EverGreen\nazure dev ops = Azure DevOps'} /></label>
       <p className="mute small" style={{ marginBottom: 0 }}>Needs microphone access: Windows Settings → Privacy &amp; security → Microphone → “Let desktop apps access your microphone”.</p></div>}

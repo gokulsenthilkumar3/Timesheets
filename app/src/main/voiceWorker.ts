@@ -32,7 +32,16 @@ port.on('message', async (m: { id: number; cmd: 'load' | 'transcribe'; model: st
       port.postMessage({ id: m.id, ok: true })
     } else {
       const asr = await load(m.model)
-      const out = await asr(m.samples!, { chunk_length_s: 30, stride_length_s: 5, ...(m.language ? { language: m.language, task: 'transcribe' } : {}) })
+      // A decoder that gets stuck repeats one token forever (seen on Hindi): forbid repeating the same 4 tokens, and cap the length by audio duration.
+      const secs = m.samples!.length / 16000
+      const lang = m.language ? { language: m.language, task: 'transcribe' } : {}
+      const guarded = { chunk_length_s: 30, stride_length_s: 5, no_repeat_ngram_size: 4, max_new_tokens: Math.min(440, Math.round(40 + secs * 24)), ...lang }
+      let out: any
+      try { out = await asr(m.samples!, guarded) }
+      catch (e: any) {
+        // the guards can leave the decoder with nothing to decode on odd clips ("token_ids must be a non-empty array"): retry plain, then give up quietly
+        try { out = await asr(m.samples!, { chunk_length_s: 30, stride_length_s: 5, ...lang }) } catch { out = { text: '' } }
+      }
       port.postMessage({ id: m.id, text: String(out.text ?? '') })
     }
   } catch (e: any) {

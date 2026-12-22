@@ -87,7 +87,7 @@ export function Today() {
 
     <DayBar t={t} />
 
-    <h3 style={{ marginTop: 6 }}>Entries ({t.entries.length})</h3>
+    <h2 className="sec" style={{ marginTop: 6 }}>Entries ({t.entries.length})</h2>
     {t.entries.length ? <div className="entries">{t.entries.map((e: any) => <EntryRow key={e.id} e={e} onEdit={setEdit} onChanged={reload} />)}</div>
       : <div className="card"><Empty icon="list" title="Nothing logged yet today" hint="Use the bar above: a title and a duration is enough. Press Enter." /></div>}
 

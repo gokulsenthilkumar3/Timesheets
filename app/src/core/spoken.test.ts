@@ -48,3 +48,11 @@ describe('helpers', () => {
   })
   it('noise filter', () => { for (const n of ['Thank you.', '[BLANK_AUDIO]', ' you ', '', '(silence)']) expect(isNoise(n)).toBe(true); expect(isNoise('Fixed the bug')).toBe(false) })
 })
+
+describe('isNoise keeps every writing system', () => {
+  it('drops silence hallucinations and empty output', () => { for (const t of ['', '  ', '.', '...', 'Thank you.', 'you', '[BLANK_AUDIO]', '(silence)', 'Okay.']) expect(isNoise(t), t).toBe(true) })
+  it('keeps real text in Latin and non-Latin scripts', () => {
+    for (const t of ['पुलिस ने कहा कि शव लगभग एक दिन पुराना है.', 'ஆறு மைல்கள் அகலம் கொண்ட அமேசான் ஆறு', '今日はリリースノートを書きました', 'كتبت ملاحظات الإصدار', 'Wrote the release notes', 'Écrit les notes de version', 'Escribí las notas'])
+      expect(isNoise(t), t).toBe(false)
+  })
+})

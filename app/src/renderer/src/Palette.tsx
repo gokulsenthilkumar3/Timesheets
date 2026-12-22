@@ -14,7 +14,7 @@ export function Palette({ commands, onClose }: { commands: Command[]; onClose: (
     <Modal title="Command palette" onClose={onClose} width={560}>
       <input ref={ref} value={q} placeholder="Type a command or page…" aria-label="Command" style={{ width: '100%' }} onChange={e => setQ(e.target.value)}
         onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setSel(s => Math.min(list.length - 1, s + 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(0, s - 1)) } else if (e.key === 'Enter') run(list[sel]) }} />
-      <ul role="listbox" className="pal" style={{ width: 'auto', padding: 0, margin: '8px 0 0', listStyle: 'none' }}>
+      <ul role="listbox" aria-label="Commands" className="pal" style={{ width: 'auto', padding: 0, margin: '8px 0 0', listStyle: 'none' }}>
         {list.map((c, i) => <li key={c.id} role="option" aria-selected={i === sel} className={i === sel ? 'sel' : ''} onMouseEnter={() => setSel(i)} onClick={() => run(c)}
           style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 10px', borderRadius: 8, cursor: 'pointer', background: i === sel ? 'var(--panel2)' : undefined }}>
           <Icon name={c.icon} /><span>{c.label}</span>{c.hint && <kbd style={{ marginLeft: 'auto' }}>{c.hint}</kbd>}</li>)}

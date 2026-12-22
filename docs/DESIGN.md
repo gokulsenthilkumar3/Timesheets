@@ -217,3 +217,18 @@ Electron + React + TS + SQLite; local-only; three-hours model (present/logged/co
 ## 18. Test coverage (added)
 `npm run coverage`. 148 tests. Measured line coverage of the logic: `core/` 97-100%, `api.ts` 96%, `scheduler.ts` 100%, `voice.ts` 98%, `main/idle.ts` 100%, `lock.ts` 96%, `db.ts` 87%. Not unit-tested: `main/index.ts` (window/tray/IPC wiring) and `voiceWorker.ts` (the real Whisper model); both are exercised only by the end-to-end runs in the packaged app. The React screens have no unit tests; they are covered by end-to-end runs (entry forms, sessions, day log, undo, lock, reminders, idle prompt).
 `channels.test.ts` forces every exported api function to be declared a read or a write. It caught `openDays` being treated as a write, so the Today page refreshed itself in a loop (about 2 CPU cores idle). Fixed: 14.7 -> 0.09 CPU-seconds per 8 idle seconds.
+
+## 19. Real-world verification (measured)
+**Voice, real recordings** (public LibriSpeech: 24 different speakers; FLEURS English: 20 clips; 32 Windows-TTS work sentences in 2 voices x 3 speeds), through the packaged app's own engine, CPU only:
+| Set | Model | Word error | Notes |
+|---|---|---|---|
+| LibriSpeech (24 speakers) | base.en / tiny.en / base | 4.4% / 4.4% / 3.8% | in line with published figures |
+| FLEURS English (quiet recordings) | base.en | 7.9% | was 64.7%: the old silence gate dropped 13 of 20 quiet clips |
+| Spoken work sentences | base.en | 5.6% | all 32 durations and 12 of 12 project names parsed right |
+| Hindi (Indian speakers) | small | 28% char error | tiny/base: unusable (romanised guesses) |
+| Tamil (Indian speakers) | small | 21% char error | tiny/base: empty or wrong |
+Bugs found and fixed by this: (1) the speech detector used an absolute volume cut-off; it now looks at loudness variation, so quiet microphones work while fan hum, clicks and silence still give no words (6 noise cases verified); (2) the noise filter deleted every non a-z character, so ALL non-Latin output (Hindi, Tamil, Chinese...) was discarded; (3) a decoder loop on Hindi ("pra pra pra..."): repeat guard + length cap + retry, a clip can no longer crash the engine; (4) automatic language detection turned Hindi into English: Settings now says to pick the language.
+**Not covered:** no Indian-accented ENGLISH recordings were available (only Hindi/Tamil speech); accuracy for your own voice and microphone remains unmeasured. Speed is 1-5x real time on CPU for base.en; the small model is about 1x or slower.
+**Idle detection with the real Windows counter** (no test hook): the OS counter and Electron's reading both climb while idle and reset to 0 on real input (verified with a synthetic mouse event); a real 14 minute absence produced exactly one event starting at the true last input. An earlier run reported one absence twice; not reproduced, so overlapping events are now merged into one. Lock/sleep/resume events were NOT exercised on a real session.
+**Screen reader:** read through Chromium's accessibility tree (what NVDA/Narrator get): 1,766 nodes, 564 controls, every page, settings tab and dialog: 0 unnamed controls, one h1 per page, no skipped heading levels, landmarks, polite live region for toasts, dialogs expose only their own content (the page behind is inert). Fixed: skipped heading levels, an unnamed list in the command palette, the page behind a dialog being reachable. NOT done: listening with an actual screen reader.
+**Soak:** 30 days of data (120 entries), timer running: memory flat (400 MB for all processes, +3 MB in 3 minutes). Found and fixed: the pulsing "running" dot kept the GPU redrawing 60x/s (up to 2.2 CPU-s per 6 s idle); now 0.11-0.28 on every page.

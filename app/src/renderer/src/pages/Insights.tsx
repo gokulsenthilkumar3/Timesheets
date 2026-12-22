@@ -7,7 +7,7 @@ const tod = (m: number | null) => m == null ? '–' : `${String(Math.floor(m / 6
 
 function Bars({ title, rows }: { title: string; rows: { name: string; minutes: number; color?: string | null }[] }) {
   const max = Math.max(1, ...rows.map(r => r.minutes)); const total = rows.reduce((s, r) => s + r.minutes, 0) || 1
-  return <div className="card"><h3 style={{ marginTop: 0 }}>{title}</h3>
+  return <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>{title}</h2>
     {rows.map(r => <div key={r.name} style={{ marginBottom: 8 }}><div className="row" style={{ gap: 6 }}><Dot color={r.color} /><span>{r.name}</span>
       <span className="right mute">{hrs(r.minutes)} · {Math.round((r.minutes / total) * 100)}%</span></div>
       <div className="bar"><i style={{ width: (r.minutes / max) * 100 + '%', background: r.color || 'var(--acc)' }} /></div></div>)}
@@ -46,13 +46,13 @@ export function Insights() {
         <div className="stat"><span>vs target ({hm(r.targetMin)}/day)</span><b>{dv == null ? '–' : (dv >= 0 ? '+' : '−') + hm(Math.abs(dv))}</b><small>{dv != null && dv >= 0 ? 'over' : 'under'} in total</small></div>
         <div className="stat"><span>Coverage</span><b>{pct(r.coverage)}</b><small>exact days only</small></div>
         <div className="stat"><span>Typical day</span><b>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</b><small>median in / out</small></div></div>
-      <div className="card"><h3 style={{ marginTop: 0 }}>Hours per day <span style={{ textTransform: 'none', letterSpacing: 0 }}>(dashed = target; light bars = estimated)</span></h3><Trend daily={r.daily} target={r.targetMin} /></div>
-      <div className="card"><h3 style={{ marginTop: 0 }}>Average by weekday</h3>
+      <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Hours per day <span style={{ textTransform: 'none', letterSpacing: 0 }}>(dashed = target; light bars = estimated)</span></h2><Trend daily={r.daily} target={r.targetMin} /></div>
+      <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Average by weekday</h2>
         <div className="row" style={{ alignItems: 'flex-end', height: 130, gap: 'clamp(2px, 1.5vw, 14px)', flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
           <div className="mute small">{w.avgMin != null ? hrs(w.avgMin) : ''}</div>
           <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 80, background: 'var(--acc)', borderRadius: 5, minHeight: w.avgMin ? 3 : 0 }} />{WD[w.weekday]}</div>)}</div></div></>}
     <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))' }}>
       <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory} /><Bars title="By tool" rows={r.bySource} /></div>
-    {r.missingDays.length > 0 && <div className="card"><h3 style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h3><span className="mute">{r.missingDays.join(', ')}</span></div>}
+    {r.missingDays.length > 0 && <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h2><span className="mute">{r.missingDays.join(', ')}</span></div>}
   </>)
 }

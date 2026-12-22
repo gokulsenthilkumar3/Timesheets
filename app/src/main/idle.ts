@@ -1,4 +1,6 @@
-import { powerMonitor, ipcMain } from 'electron'
+import { powerMonitor, ipcMain, app } from 'electron'
+import { appendFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { IdleTracker } from '../core/idle'
 import * as api from './api'
 
@@ -18,10 +20,11 @@ const idleNow = () => override ? override.base + (override.at === 0 ? 0 : Math.f
 
 export function initIdle(onAway: (seconds: number) => void) {
   const found = (ev: { start: number; end: number; seconds: number } | null) => { if (ev) { api.recordAway(ev.start, ev.end); onAway(ev.seconds) } }
-  const sample = () => { try { tracker.thresholdSec = thresholdSec(); found(tracker.sample(Date.now(), idleNow(), counting())) } catch (e) { console.error('idle', e) } }
+  const testMode = process.argv.includes('--ts-test-hooks'), trace = process.argv.includes('--ts-idle-trace')   // trace: one line per sample, to idle-trace.log in the data folder
+  const log = (o: object) => { if (trace) try { appendFileSync(join(app.getPath('userData'), 'idle-trace.log'), JSON.stringify(o) + '\n') } catch { /* diagnostics only */ } }
+  const sample = () => { try { tracker.thresholdSec = thresholdSec(); const now = Date.now(), idle = idleNow(), act = counting(); const ev = tracker.sample(now, idle, act); log({ t: new Date(now).toISOString().slice(11, 23), idle, act, thr: tracker.thresholdSec, away: tracker.isAway, ev }); found(ev) } catch (e) { console.error('idle', e) } }
   const lockIn = () => { try { tracker.thresholdSec = thresholdSec(); tracker.lock(Date.now(), idleNow(), counting()) } catch (e) { console.error('idle', e) } }
   const lockOut = () => { try { tracker.thresholdSec = thresholdSec(); found(tracker.unlock(Date.now())) } catch (e) { console.error('idle', e) } }
-  const testMode = process.argv.includes('--ts-test-hooks')
   setInterval(sample, testMode ? 1000 : 5000)
   powerMonitor.on('lock-screen', lockIn); powerMonitor.on('suspend', lockIn)
   powerMonitor.on('unlock-screen', lockOut); powerMonitor.on('resume', lockOut)

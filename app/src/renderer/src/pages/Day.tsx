@@ -96,7 +96,7 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
 
       {log.overlaps > 0 && <div className="banner"><Icon name="alert" /><span><b>{log.overlaps} items overlap in time</b> (marked “overlaps” below). Overlapping time is counted twice in Worked; adjust the times if that is not what you meant.</span></div>}
       <div className="row" style={{ margin: '4px 0 8px' }}>
-        <h3 style={{ margin: 0 }}>Timeline</h3>
+        <h2 className="sec" style={{ margin: 0 }}>Timeline</h2>
         <span className="right row">
           <button className="btn" onClick={() => setAdd({ start: '', end: '' })}><Icon name="plus" /> Add work</button>
           <button className="btn" onClick={() => setBrk({})}><Icon name="coffee" /> Add break</button></span></div>
@@ -119,7 +119,7 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
               <span className="acts2"><button className="iconbtn" aria-label={`Edit ${i.title}`} title="Edit entry" onClick={() => { const e = entry(i.entry_id); e && setEdit(e) }}><Icon name="edit" /></button></span></li>
           })}</ol>}
 
-      {log.manual.length > 0 && <><h3 style={{ marginTop: 18 }}>Logged without start/end times</h3>
+      {log.manual.length > 0 && <><h2 className="sec" style={{ marginTop: 18 }}>Logged without start/end times</h2>
         <div className="entries">{log.manual.map((m: any) => { const e = entry(m.entry_id); return e ? <EntryRow key={m.entry_id} e={e} onEdit={setEdit} onChanged={reload} /> : null })}</div></>}
     </>}
 

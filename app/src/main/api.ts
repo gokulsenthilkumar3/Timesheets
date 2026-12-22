@@ -384,7 +384,14 @@ export function recordAway(startMs: number, endMs: number): AwayItem[] {
     const running = get('SELECT e.id entry_id, e.title FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND e.deleted_at IS NULL')
     const item: AwayItem = { id: String(startMs), start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), seconds: Math.round((endMs - startMs) / 1000),
       timer: running ? { entry_id: running.entry_id, title: running.title } : null }
-    const list = readPending().filter(x => x.id !== item.id); list.push(item); writePending(list); return list
+    // The same absence must never be asked about twice: an event that overlaps one still waiting is merged into it (widest span wins).
+    let list = readPending().filter(x => x.id !== item.id)
+    const hit = list.filter(x => Date.parse(x.start) <= endMs && startMs <= Date.parse(x.end))
+    if (hit.length) {
+      const s0 = Math.min(startMs, ...hit.map(x => Date.parse(x.start))), e0 = Math.max(endMs, ...hit.map(x => Date.parse(x.end)))
+      list = list.filter(x => !hit.includes(x)); item.id = String(s0); item.start = new Date(s0).toISOString(); item.end = new Date(e0).toISOString(); item.seconds = Math.round((e0 - s0) / 1000)
+    }
+    list.push(item); writePending(list); return list
   })
 }
 
