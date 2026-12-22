@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { EntryForm } from '../EntryForm'
-import { useData, ymd, h1, hm, fmtDate } from '../hooks'
+import { useData, ymd, h1, hm, fmtDate, openDay } from '../hooks'
 import { Dot, Empty, Icon, Modal } from '../ui'
 
 const mondayOf = (d: Date) => { const x = new Date(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return ymd(x) }
@@ -28,7 +28,7 @@ export function Week() {
       <div className="stat"><span>Projects</span><b>{g.rows.length}</b></div></div>
     <div className="entries" style={{ overflowX: 'auto' }}>
       <table className="wk"><thead><tr><th>Project</th>
-        {g.dates.map((d: string, i: number) => <th key={d} className={(d === today ? 'today ' : '') + (g.workdays[i] ? '' : 'off')}>{DAY[i]}<div className="small mute" style={{ fontWeight: 400 }}>{d.slice(8)}</div></th>)}
+        {g.dates.map((d: string, i: number) => <th key={d} className={(d === today ? 'today ' : '') + (g.workdays[i] ? '' : 'off')}><button className="link hdr" onClick={() => openDay(d)} title={`${fmtDate(d)} hour by hour`}>{DAY[i]}<div className="small mute" style={{ fontWeight: 400 }}>{d.slice(8)}</div></button></th>)}
         <th>Total</th></tr></thead>
         <tbody>{g.rows.map((r: any) => <tr key={r.project}>
           <td><Dot color={r.color} /> {r.project}</td>

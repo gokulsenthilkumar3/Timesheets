@@ -1,8 +1,9 @@
 import { DatabaseSync } from 'node:sqlite'
 import { app } from 'electron'
 import { join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
 import schema from '../../../docs/schema.sql?raw'
+import schemaV2 from '../../../docs/schema-v2.sql?raw'
 
 let db: DatabaseSync | null = null
 
@@ -16,8 +17,16 @@ export function dbPath(): string {
 export function openDb(file: string = dbPath()): DatabaseSync {
   const d = new DatabaseSync(file)
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
-  const v = (d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
-  if (v === 0) d.exec(schema) // v1 baseline. Future versions: add `if (v < 2) {...}` blocks.
+  const ver = () => (d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  if (ver() === 0) d.exec(schema)                      // v1 baseline
+  if (ver() < 2) {                                     // v2: sessions, series, break labels
+    // Existing data: keep a safety copy of the v1 file first (checkpoint so the copy holds everything).
+    if (file !== ':memory:' && existsSync(file) && (d.prepare('SELECT COUNT(*) c FROM entry').get() as { c: number }).c > 0) {
+      d.exec('PRAGMA wal_checkpoint(TRUNCATE)'); copyFileSync(file, file + '.v1.bak')
+    }
+    d.exec('BEGIN')
+    try { d.exec(schemaV2); d.exec('COMMIT') } catch (e) { d.exec('ROLLBACK'); throw e }
+  }
   db = d
   return d
 }

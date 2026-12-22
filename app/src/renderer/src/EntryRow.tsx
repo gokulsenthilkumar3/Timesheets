@@ -1,4 +1,5 @@
-import { call, hm, clock } from './hooks'
+import { fmtDur } from '../../core/time'
+import { call, clockS, openDay } from './hooks'
 import { Dot, Icon, useToast } from './ui'
 
 /**
@@ -7,7 +8,10 @@ import { Dot, Icon, useToast } from './ui'
  */
 export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e: any) => void; trash?: boolean; onChanged?: () => void }) {
   const toast = useToast()
-  const running = e.start_at && !e.end_at
+  const running = !!e.running_since
+  const live = running ? Math.round((Date.now() - Date.parse(e.running_since)) / 1000) : 0
+  const spans: any[] = e.spans ?? []
+  const cont = () => call('continueEntry', e.id).then(() => { toast(`Continuing: ${e.title}`, { kind: 'ok' }); onChanged?.() }).catch((x: any) => toast(String(x.message ?? x).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }))
   async function del(ev: React.MouseEvent) {
     ev.stopPropagation(); await call('deleteEntry', e.id)
     toast('Entry deleted', { undo: () => call('restoreEntry', e.id) }); onChanged?.()
@@ -24,11 +28,14 @@ export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e:
           {e.tags && e.tags.split(',').map((t: string) => <span className="pill" key={t}>#{t}</span>)}</div>
       </div>
       <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-        {running ? <span><i className="dot" />running</span> : <b>{hm(e.minutes)}</b>}
-        {e.start_at && <div className="mute small">{clock(e.start_at)}{e.end_at ? '–' + clock(e.end_at) : ''}</div>}
+        {running ? <span><i className="dot" />running · <b>{fmtDur(e.seconds + live)}</b></span> : <b>{fmtDur(e.seconds)}</b>}
+        {spans.length > 0 && <div className="mute small sessline">{spans.slice(0, 3).map((x, i) => <span key={x.id ?? i}>{clockS(x.start_at)}–{x.end_at ? clockS(x.end_at) : 'now'}</span>)}{spans.length > 3 && <span>+{spans.length - 3} more</span>}</div>}
+        {e.series_days > 1 && <div className="mute small" title="This task continues on other days">↔ {e.series_days} days · {fmtDur(e.series_seconds)} total</div>}
       </div>
       <div className="acts" onClick={ev => ev.stopPropagation()}>
         {trash ? <button className="btn" onClick={() => call('restoreEntry', e.id).then(() => onChanged?.())}><Icon name="undo" /> Restore</button> : <>
+          {!running && <button className="iconbtn" title="Continue this task now (new session)" aria-label={`Continue ${e.title}`} onClick={cont}><Icon name="play" /></button>}
+          <button className="iconbtn" title="Show this day hour by hour" aria-label={`Open ${e.local_date} day log`} onClick={() => openDay(e.local_date)}><Icon name="calendar" /></button>
           <button className={'iconbtn' + (e.is_achievement ? ' on' : '')} aria-pressed={!!e.is_achievement} aria-label="Achievement" title="Mark as achievement" onClick={star}><Icon name="star" fill={!!e.is_achievement} /></button>
           <button className="iconbtn" title="Edit" aria-label={`Edit ${e.title}`} onClick={() => onEdit?.(e)}><Icon name="edit" /></button>
           <button className="iconbtn danger" title="Delete (can undo)" aria-label={`Delete ${e.title}`} onClick={del}><Icon name="trash" /></button></>}

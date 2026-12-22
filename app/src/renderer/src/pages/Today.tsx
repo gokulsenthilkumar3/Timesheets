@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
-import { call, useData, hm, pct, clock, cmd, fmtDate, ymd } from '../hooks'
-import { Dot, Empty, Icon, Modal, useToast } from '../ui'
+import { call, useData, hm, pct, clock, clockS, cmd, fmtDate, ymd, openDay } from '../hooks'
+import { Dot, Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
 /** The day as a horizontal strip: timed entries as coloured blocks, breaks hatched, hours as ticks. */
 function DayBar({ t }: { t: any }) {
@@ -11,8 +11,8 @@ function DayBar({ t }: { t: any }) {
   const span = Math.max(end - start, 60 * 60000)
   const pos = (ms: number) => Math.max(0, Math.min(100, ((ms - start) / span) * 100))
   const wid = (a: number, b: number) => Math.max(0.4, pos(b) - pos(a))
-  const timed = t.entries.filter((e: any) => e.start_at)
-  const untimed = t.entries.filter((e: any) => !e.start_at).reduce((s: number, e: any) => s + e.minutes, 0)
+  const timed = t.entries.flatMap((e: any) => (e.spans ?? []).map((sp: any) => ({ ...sp, id: sp.id, title: e.title, project_color: e.project_color })))
+  const untimed = t.entries.filter((e: any) => !(e.spans ?? []).length).reduce((s: number, e: any) => s + e.minutes, 0)
   const ticks: number[] = []; for (let h = Math.ceil(start / 3600000) * 3600000; h <= start + span; h += 3600000) ticks.push(h)
   if (!timed.length && !t.breaks.length) return (
     <div className="card mute small"><Icon name="clock" /> Your day appears here as coloured blocks once you use <b>Timer</b> or give an entry a start time (More details).
@@ -21,7 +21,7 @@ function DayBar({ t }: { t: any }) {
     <div className="timeline" role="img" aria-label="Timeline of today">
       {t.breaks.map((b: any) => <div key={b.id} className="brk" title="Break" style={{ left: pos(Date.parse(b.start_at)) + '%', width: wid(Date.parse(b.start_at), b.end_at ? Date.parse(b.end_at) : Date.now()) + '%' }} />)}
       {timed.map((e: any) => { const s = Date.parse(e.start_at), en = e.end_at ? Date.parse(e.end_at) : Date.now()
-        return <div key={e.id} className="seg" title={`${e.title} · ${clock(e.start_at)}`} style={{ left: pos(s) + '%', width: wid(s, en) + '%', background: e.project_color || 'var(--acc)' }} /> })}
+        return <div key={e.id} className="seg" title={`${e.title} · ${clockS(e.start_at)}–${e.end_at ? clockS(e.end_at) : 'now'}`} style={{ left: pos(s) + '%', width: wid(s, en) + '%', background: e.project_color || 'var(--acc)' }} /> })}
     </div>
     <div className="ticks">{ticks.map(h => <span key={h} style={{ left: pos(h) + '%' }}>{new Date(h).getHours()}:00</span>)}</div>
     <div className="row small mute" style={{ marginTop: 4 }}>
@@ -53,6 +53,7 @@ export function Today() {
     <div className="pagehead">
       <h1>Today</h1><span className="sub">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</span>
       <div className="right row">
+        <button className="btn ghost" onClick={() => openDay(ymd())} title="Today hour by hour, to the second"><Icon name="calendar" /> Day log</button>
         {!inn && <button className="btn ok" onClick={() => act('checkIn', 'Checked in', plan || undefined)}><Icon name="play" /> Check in</button>}
         {inn && !out && <>
           <button className="btn" onClick={() => act(t.onBreak ? 'endBreak' : 'startBreak', t.onBreak ? 'Break ended' : 'Break started')}><Icon name="coffee" /> {t.onBreak ? 'End break' : 'Break'}</button>
@@ -62,7 +63,7 @@ export function Today() {
     </div>
 
     {open?.map(o => <div className="banner" key={o.local_date}><Icon name="alert" /><span><b>{fmtDate(o.local_date)}</b> was never checked out. Close it at</span>
-      <input type="time" aria-label="Check-out time" value={closeAt} onChange={e => setCloseAt(e.target.value)} style={{ width: 120 }} />
+      <TimeInput seconds={false} aria-label="Check-out time, 24-hour" value={closeAt} onChange={setCloseAt} style={{ width: 90 }} />
       <button className="btn" onClick={() => call('closeDay', o.local_date, closeAt).then(() => { toast('Day closed', { kind: 'ok' }); reloadOpen(); reload() }).catch((e: any) => toast(e.message, { kind: 'bad' }))}>Close day</button></div>)}
     {miss && miss.length > 0 && <div className="banner"><Icon name="alert" /><span>No log for {miss.length} workday{miss.length > 1 ? 's' : ''}:</span>
       {miss.slice(-6).map(m => <button key={m} className="chip" onClick={() => setAdding(m)}>{fmtDate(m)}</button>)}</div>}

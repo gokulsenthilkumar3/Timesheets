@@ -1,5 +1,5 @@
 import { getDb, tx } from './db'
-import { localDate, minutesBetween, presentMinutes, coverage, weekStart, median, minutesOfDay } from '../core/time'
+import { localDate, presentMinutes, coverage, weekStart, median, minutesOfDay, secondsBetween, splitAtMidnight } from '../core/time'
 
 type Row = Record<string, any>
 const nowIso = () => new Date().toISOString()
@@ -107,17 +107,14 @@ export function openDays() {
 }
 /** Close a forgotten day at HH:MM (marked as manually edited). Also ends that day's timer/breaks at the same time. */
 export function closeDay(date: string, hhmm: string) {
-  if (!/^\d{2}:\d{2}$/.test(hhmm)) throw new Error('Time must be HH:MM')
+  if (!/^\d{2}:\d{2}(:\d{2})?$/.test(hhmm)) throw new Error('Time must be HH:MM or HH:MM:SS')
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
   if (!d?.checkin_at) throw new Error('That day has no check-in')
   const at = new Date(`${date}T${hhmm}`)
   if (Number.isNaN(+at) || at.toISOString() <= d.checkin_at) throw new Error('Check-out must be after check-in')
   const iso = at.toISOString()
   return tx(() => {
-    for (const e of all('SELECT id,start_at FROM entry WHERE local_date=? AND start_at IS NOT NULL AND end_at IS NULL AND deleted_at IS NULL', date)) {
-      const end = iso > e.start_at ? iso : new Date(Date.parse(e.start_at) + 60000).toISOString()
-      run('UPDATE entry SET end_at=?, minutes=?, updated_at=? WHERE id=?', end, minutesBetween(e.start_at, end), nowIso(), e.id)
-    }
+    for (const r of all('SELECT s.*, e.local_date FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND e.local_date=?', date)) closeSpan(r, iso)
     closeBreaks(d.id, iso)
     run('UPDATE work_day SET checkout_at=?, checkout_edited=1 WHERE id=?', iso, d.id)
     return openDays()
@@ -128,10 +125,10 @@ export function setDayType(date: string, dayType: string) {
   ensureDay(date); run('UPDATE work_day SET day_type=? WHERE local_date=?', dayType, date); return day(date)
 }
 
-export function startBreak() {
+export function startBreak(label?: string) {
   const d = ensureDay(localDate())
   if (!get('SELECT 1 x FROM day_break WHERE work_day_id=? AND end_at IS NULL', d.id))
-    run('INSERT INTO day_break(work_day_id,start_at) VALUES (?,?)', d.id, nowIso())
+    run('INSERT INTO day_break(work_day_id,start_at,label) VALUES (?,?,?)', d.id, nowIso(), typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : null)
   return today()
 }
 export function endBreak() {
@@ -140,26 +137,47 @@ export function endBreak() {
   return today()
 }
 
+/** Attach each entry's sessions, and (for a task that continues on other days) the total over all its days. */
+function decorate(rows: Row[]): Row[] {
+  if (!rows.length) return rows
+  const ph = (n: number) => Array(n).fill('?').join(',')
+  const ids = rows.map(r => r.id)
+  const spans = all(`SELECT id, entry_id, start_at, end_at, seconds FROM entry_span WHERE entry_id IN (${ph(ids.length)}) ORDER BY start_at`, ...ids)
+  const sids = [...new Set(rows.map(r => r.series_id).filter(Boolean))]
+  const ser = sids.length ? all(`SELECT series_id, COUNT(*) days, SUM(seconds) seconds FROM entry WHERE deleted_at IS NULL AND series_id IN (${ph(sids.length)}) GROUP BY series_id`, ...sids) : []
+  return rows.map(r => {
+    const mine = spans.filter(x => x.entry_id === r.id); const sr = ser.find(x => x.series_id === r.series_id)
+    const run = mine.find(x => !x.end_at)
+    return { ...r, spans: mine, running_since: run?.start_at ?? null, series_days: sr?.days ?? 1, series_seconds: sr?.seconds ?? r.seconds }
+  })
+}
+const elapsedSec = (startIso: string) => secondsBetween(startIso, nowIso())
+
 export function day(date: string) {
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
-  const entries = all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
+  const entries = decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
         (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
       FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id
       LEFT JOIN source s ON s.id=e.source_id
-      WHERE e.local_date=? AND e.deleted_at IS NULL ORDER BY COALESCE(e.start_at,e.created_at)`, date)
+      WHERE e.local_date=? AND e.deleted_at IS NULL ORDER BY COALESCE(e.start_at,e.created_at)`, date))
   const breaks = d ? all('SELECT * FROM day_break WHERE work_day_id=? ORDER BY start_at', d.id) : []
-  const running = entries.find(e => e.start_at && !e.end_at) ?? null
-  const loggedMin = entries.reduce((s, e) => s + (e.end_at || !e.start_at ? e.minutes : minutesBetween(e.start_at, nowIso())), 0)
+  const runEntry = entries.find(e => e.running_since) ?? null
+  const running: Row | null = runEntry ? { ...runEntry, start_at: runEntry.running_since } : null   // "timer running since" = the live session, not the entry's first
+  const loggedSec = entries.reduce((s, e) => s + e.seconds + (e.running_since ? elapsedSec(e.running_since) : 0), 0)
+  const loggedMin = loggedSec / 60
   const present = presentMinutes(d?.checkin_at ?? null, d?.checkout_at ?? null, breaks as any)
   const target = targetMinutes()
-  return { date, day: d ?? null, breaks, entries, running, loggedMin, presentMin: present, coverage: coverage(loggedMin, present), targetMin: target,
+  return { date, day: d ?? null, breaks, entries, running, loggedMin, loggedSec, presentMin: present, coverage: coverage(loggedMin, present), targetMin: target,
            onBreak: breaks.some(b => !b.end_at) }
 }
 export const today = () => day(localDate())
 
 // ---------- entries ----------
+export interface SessionIn { start_at: string; end_at?: string | null }
 export interface EntryInput {
-  id?: number; title: string; minutes?: number; start_at?: string | null; end_at?: string | null
+  id?: number; title: string; minutes?: number; seconds?: number; start_at?: string | null; end_at?: string | null
+  /** Sessions (each start/end to the second). undefined = leave timing alone / duration-only; [] = duration-only. They may be on different days. */
+  sessions?: SessionIn[]
   details?: string | null; impact?: string | null; project?: string | null; category?: string | null; source?: string | null
   external_ref?: string | null; is_achievement?: boolean; local_date?: string; tags?: string[]
 }
@@ -173,30 +191,117 @@ function setTags(entryId: number, tags?: string[]) {
   }
 }
 
+/** Recompute an entry's total and first-start/last-end from its sessions (a running session counts when it is stopped). */
+function recompute(id: number) {
+  const sp = all('SELECT * FROM entry_span WHERE entry_id=? ORDER BY start_at', id)
+  if (!sp.length) return
+  const seconds = sp.reduce((s, x) => s + (x.end_at ? x.seconds : 0), 0)
+  const running = sp.some(x => !x.end_at)
+  const lastEnd = sp.reduce((m: string, x) => (x.end_at && x.end_at > m ? x.end_at : m), '')
+  run('UPDATE entry SET seconds=?, minutes=?, start_at=?, end_at=?, updated_at=? WHERE id=?', seconds, seconds / 60, sp[0].start_at, running ? null : lastEnd, nowIso(), id)
+}
+
+interface Piece { date: string; start: string; end: string | null }
+/** Validate sessions and cut any that cross midnight into one piece per day. */
+function normalizeSessions(ss: SessionIn[]): Piece[] {
+  const out: Piece[] = []
+  for (const x of ss) {
+    const st = Date.parse(x.start_at); if (!x.start_at || Number.isNaN(st)) throw new Error('Each session needs a start time')
+    if (!x.end_at) { out.push({ date: localDate(new Date(st)), start: new Date(st).toISOString(), end: null }); continue }
+    const en = Date.parse(x.end_at); if (Number.isNaN(en)) throw new Error('Bad end time')
+    if (en <= st) throw new Error('A session must end after it starts')
+    if (en - st > 24 * 3600e3) throw new Error('A single session cannot be longer than 24 hours')
+    for (const p of splitAtMidnight(new Date(st).toISOString(), new Date(en).toISOString())) out.push({ date: p.date, start: p.start, end: p.end })
+  }
+  if (out.filter(p => !p.end).length > 1) throw new Error('Only one session can be running')
+  const sorted = [...out].sort((a, b) => (a.start < b.start ? -1 : 1))
+  for (let i = 1; i < sorted.length; i++) if (sorted[i].start < (sorted[i - 1].end ?? '9999')) throw new Error('Two sessions overlap in time')
+  return out
+}
+
+function closeSpan(r: Row, at: string) {
+  // A timer left running overnight must not swallow the next day: cap it at the end of the day it started on.
+  const cap = new Date(`${r.local_date}T23:59:59`).toISOString()
+  let end = at > cap ? cap : at
+  if (end <= r.start_at) end = new Date(Date.parse(r.start_at) + 1000).toISOString()
+  run('UPDATE entry_span SET end_at=?, seconds=? WHERE id=?', end, secondsBetween(r.start_at, end), r.id)
+  recompute(r.entry_id)
+}
+function endRunningSpansOf(entryId: number) {
+  for (const r of all('SELECT s.*, e.local_date FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.entry_id=? AND s.end_at IS NULL', entryId)) closeSpan(r, nowIso())
+}
+
 export function saveEntry(i: EntryInput) {
   if (!i.title?.trim()) throw new Error('Title is required')
   return tx(() => {
-    const date = i.local_date ?? localDate()
-    const d = ensureDay(date)
-    let minutes = Math.max(0, Math.round(i.minutes ?? 0))
-    if (i.start_at && i.end_at) minutes = minutesBetween(i.start_at, i.end_at)
-    const vals = [i.title.trim(), minutes, i.start_at ?? null, i.end_at ?? null, i.details ?? null, i.impact ?? null,
-      lookupId('project', i.project), lookupId('category', i.category), lookupId('source', i.source),
-      i.external_ref ?? null, i.is_achievement ? 1 : 0]
-    let id = i.id
-    if (id) {
-      run(`UPDATE entry SET title=?,minutes=?,start_at=?,end_at=?,details=?,impact=?,project_id=?,category_id=?,source_id=?,
-           external_ref=?,is_achievement=?,updated_at=?,work_day_id=?,local_date=? WHERE id=?`, ...vals, nowIso(), d.id, date, id)
-    } else {
-      id = Number(run(`INSERT INTO entry(title,minutes,start_at,end_at,details,impact,project_id,category_id,source_id,external_ref,is_achievement,work_day_id,local_date)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, ...vals, d.id, date).lastInsertRowid)
+    let sessions = i.sessions
+    if (sessions === undefined && i.start_at) sessions = [{ start_at: i.start_at, end_at: i.end_at ?? null }]   // older single start/end callers
+    const meta = () => [i.title.trim(), i.details ?? null, i.impact ?? null, lookupId('project', i.project), lookupId('category', i.category),
+      lookupId('source', i.source), i.external_ref ?? null, i.is_achievement ? 1 : 0] as const
+    const base = i.id ? get('SELECT * FROM entry WHERE id=?', i.id) : undefined
+    if (i.id && !base) throw new Error('Entry not found')
+
+    // ---- no sessions: a duration-only entry, or a metadata-only edit of a timed one ----
+    if (sessions === undefined || sessions.length === 0) {
+      const date = i.local_date ?? base?.local_date ?? localDate()
+      const d = ensureDay(date)
+      const hasSpans = !!base && !!get('SELECT 1 x FROM entry_span WHERE entry_id=?', base.id)
+      const cleared = sessions !== undefined && sessions.length === 0          // explicit "no sessions": back to a plain duration
+      const secs = Math.max(0, Math.round(i.seconds ?? (i.minutes ?? 0) * 60))
+      let id = base?.id
+      if (base) {
+        const timingKept = hasSpans && !cleared
+        if (cleared && hasSpans) { endRunningSpansOf(base.id); run('DELETE FROM entry_span WHERE entry_id=?', base.id) }
+        run(`UPDATE entry SET title=?,details=?,impact=?,project_id=?,category_id=?,source_id=?,external_ref=?,is_achievement=?,updated_at=?,work_day_id=?,local_date=?
+             ${timingKept ? '' : ',seconds=?,minutes=?,start_at=NULL,end_at=NULL'} WHERE id=?`,
+          ...meta(), nowIso(), d.id, timingKept ? base.local_date : date, ...(timingKept ? [] : [secs, secs / 60]), base.id)
+        if (cleared && base.series_id) for (const m of all('SELECT id FROM entry WHERE series_id=? AND id<>? AND deleted_at IS NULL', base.series_id, base.id)) { endRunningSpansOf(m.id); run('UPDATE entry SET deleted_at=? WHERE id=?', nowIso(), m.id) }
+        if (cleared) run('UPDATE entry SET series_id=NULL WHERE id=?', base.id)
+      } else {
+        id = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,seconds,minutes,work_day_id,local_date)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, ...meta(), secs, secs / 60, d.id, date).lastInsertRowid)
+      }
+      setTags(id!, i.tags)
+      return get('SELECT * FROM entry WHERE id=?', id)!
     }
-    setTags(id, i.tags)
-    return get('SELECT * FROM entry WHERE id=?', id)!
+
+    // ---- sessions (possibly on several days): one entry per day, linked as a series ----
+    const pieces = normalizeSessions(sessions)
+    const byDate = new Map<string, Piece[]>(); for (const p of pieces) byDate.set(p.date, [...(byDate.get(p.date) ?? []), p])
+    const dates = [...byDate.keys()].sort()
+    const members = base ? (base.series_id ? all('SELECT * FROM entry WHERE series_id=? AND deleted_at IS NULL ORDER BY local_date', base.series_id) : [base]) : []
+    const existing = new Map<string, Row>(); for (const m of members) if (!existing.has(m.local_date)) existing.set(m.local_date, m)
+    const kept: Row[] = []
+    for (const date of dates) {
+      const d = ensureDay(date); let m = existing.get(date)
+      if (m) {
+        run(`UPDATE entry SET title=?,details=?,impact=?,project_id=?,category_id=?,source_id=?,external_ref=?,is_achievement=?,updated_at=?,work_day_id=?,local_date=? WHERE id=?`, ...meta(), nowIso(), d.id, date, m.id)
+      } else {
+        const id = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,work_day_id,local_date)
+             VALUES (?,?,?,?,?,?,?,?,?,?)`, ...meta(), d.id, date).lastInsertRowid)
+        m = get('SELECT * FROM entry WHERE id=?', id)!
+      }
+      run('DELETE FROM entry_span WHERE entry_id=?', m.id)
+      for (const p of byDate.get(date)!) run('INSERT INTO entry_span(entry_id,start_at,end_at,seconds) VALUES (?,?,?,?)', m.id, p.start, p.end, p.end ? secondsBetween(p.start, p.end) : 0)
+      recompute(m.id); setTags(m.id, i.tags); kept.push(m)
+    }
+    for (const m of members) if (!kept.some(k => k.id === m.id)) { endRunningSpansOf(m.id); run('UPDATE entry SET deleted_at=?, series_id=NULL WHERE id=?', nowIso(), m.id) }
+    const sid = kept.length > 1 ? (base?.series_id ?? kept[0].id) : null
+    for (const k of kept) run('UPDATE entry SET series_id=? WHERE id=?', sid, k.id)
+    const primary = kept.find(k => k.local_date === (i.local_date ?? base?.local_date)) ?? kept[0]
+    return get('SELECT * FROM entry WHERE id=?', primary.id)!
   })
 }
 
-export function deleteEntry(id: number) { run('UPDATE entry SET deleted_at=? WHERE id=?', nowIso(), id); return true }
+/** Every session of an entry's whole task (all days), for the edit form. */
+export function entrySessions(id: number) {
+  const e = get('SELECT * FROM entry WHERE id=?', id); if (!e) throw new Error('Entry not found')
+  const ms = e.series_id ? all('SELECT id FROM entry WHERE series_id=? AND deleted_at IS NULL', e.series_id) : [{ id }]
+  const ph = ms.map(() => '?').join(',')
+  return all(`SELECT s.id, s.entry_id, e.local_date, s.start_at, s.end_at, s.seconds FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.entry_id IN (${ph}) ORDER BY s.start_at`, ...ms.map(m => m.id))
+}
+
+export function deleteEntry(id: number) { return tx(() => { endRunningSpansOf(id); run('UPDATE entry SET deleted_at=? WHERE id=?', nowIso(), id); return true }) }
 export function restoreEntry(id: number) { run('UPDATE entry SET deleted_at=NULL WHERE id=?', id); return true }
 export function purgeTrash(olderThanDays = 30) {
   const cutoff = new Date(Date.now() - olderThanDays * 864e5).toISOString()
@@ -206,23 +311,115 @@ export function toggleStar(id: number) { run('UPDATE entry SET is_achievement = 
 
 // ---------- timer ----------
 function stopTimerInternal(at = nowIso()) {
-  const r = get('SELECT * FROM entry WHERE start_at IS NOT NULL AND end_at IS NULL AND deleted_at IS NULL')
-  if (!r) return
-  // A timer left running overnight must not swallow the next day: cap it at the end of the day it started on.
-  const cap = new Date(`${r.local_date}T23:59:59`).toISOString()
-  const end = at > cap ? cap : at
-  run('UPDATE entry SET end_at=?, minutes=?, updated_at=? WHERE id=?', end, minutesBetween(r.start_at, end), nowIso(), r.id)
+  const r = get('SELECT s.*, e.local_date FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL')
+  if (r) closeSpan(r, at)
 }
-export function startTimer(i: Omit<EntryInput, 'minutes' | 'start_at' | 'end_at'>) {
+export function startTimer(i: Omit<EntryInput, 'minutes' | 'seconds' | 'start_at' | 'end_at' | 'sessions'>) {
   return tx(() => {
     stopTimerInternal()
     const day = ensureDay(localDate())
     if (!day.checkin_at) checkIn()
-    saveEntry({ ...i, start_at: nowIso(), end_at: null, minutes: 0 })
+    saveEntry({ ...i, sessions: [{ start_at: nowIso(), end_at: null }] })
     return today()
   })
 }
 export function stopTimer() { tx(() => stopTimerInternal()); return today() }
+
+/** Carry on with an earlier task: starts a new session today on the same task (linked to its earlier days). */
+export function continueEntry(id: number) {
+  return tx(() => {
+    const e = get('SELECT * FROM entry WHERE id=? AND deleted_at IS NULL', id); if (!e) throw new Error('Entry not found')
+    stopTimerInternal()
+    const date = localDate(); const day = ensureDay(date)
+    if (!day.checkin_at) checkIn()
+    const sid = e.series_id ?? e.id
+    let target = e.local_date === date ? e : get('SELECT * FROM entry WHERE series_id=? AND local_date=? AND deleted_at IS NULL', sid, date)
+    if (!target) {
+      const nid = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,work_day_id,local_date,series_id)
+        SELECT title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,?,?,? FROM entry WHERE id=?`, day.id, date, sid, e.id).lastInsertRowid)
+      run('INSERT OR IGNORE INTO entry_tag(entry_id,tag_id) SELECT ?, tag_id FROM entry_tag WHERE entry_id=?', nid, e.id)
+      target = get('SELECT * FROM entry WHERE id=?', nid)!
+    }
+    if (target.id !== e.id || e.series_id == null) { run('UPDATE entry SET series_id=? WHERE id IN (?,?)', sid, e.id, target.id) }
+    run('INSERT INTO entry_span(entry_id,start_at,end_at,seconds) VALUES (?,?,NULL,0)', target.id, nowIso())
+    recompute(target.id)
+    return today()
+  })
+}
+
+// ---------- the day, hour by hour ----------
+export interface DayItem {
+  kind: 'checkin' | 'checkout' | 'work' | 'break' | 'gap'
+  start: string; end: string | null; seconds: number; running?: boolean
+  entry_id?: number; span_id?: number; break_id?: number; title?: string; project?: string | null; color?: string | null; label?: string | null; starred?: boolean
+  series_days?: number; overlap?: boolean
+}
+/** Everything that happened on one date, in time order, to the second: work sessions, breaks (lunch...), unlogged gaps, check-in/out. */
+export function dayLog(date: string) {
+  const d = get('SELECT * FROM work_day WHERE local_date=?', date)
+  const now = new Date(); const nowI = now.toISOString(); const isToday = date === localDate(now)
+  const spans = all(`SELECT s.id span_id, s.entry_id, s.start_at, s.end_at, s.seconds, e.title, e.is_achievement, e.series_id, p.name project, p.color color
+      FROM entry_span s JOIN entry e ON e.id=s.entry_id LEFT JOIN project p ON p.id=e.project_id
+      WHERE e.local_date=? AND e.deleted_at IS NULL ORDER BY s.start_at`, date)
+  const sdays = new Map(all(`SELECT series_id, COUNT(*) n FROM entry WHERE deleted_at IS NULL AND series_id IS NOT NULL GROUP BY series_id`).map(r => [r.series_id, r.n]))
+  const manual = all(`SELECT e.id entry_id, e.title, e.seconds, e.is_achievement, p.name project, p.color color FROM entry e LEFT JOIN project p ON p.id=e.project_id
+      WHERE e.local_date=? AND e.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM entry_span s WHERE s.entry_id=e.id) ORDER BY e.created_at`, date)
+  const breaks = d ? all('SELECT * FROM day_break WHERE work_day_id=? ORDER BY start_at', d.id) : []
+  const items: DayItem[] = []
+  for (const s of spans) items.push({ kind: 'work', start: s.start_at, end: s.end_at, running: !s.end_at, seconds: s.end_at ? s.seconds : secondsBetween(s.start_at, nowI),
+    entry_id: s.entry_id, span_id: s.span_id, title: s.title, project: s.project, color: s.color, starred: !!s.is_achievement, series_days: sdays.get(s.series_id) ?? 1 })
+  for (const b of breaks) items.push({ kind: 'break', start: b.start_at, end: b.end_at, running: !b.end_at, seconds: secondsBetween(b.start_at, b.end_at ?? nowI), break_id: b.id, label: b.label })
+
+  // unlogged gaps between check-in and check-out (or now / the last thing that happened)
+  if (d?.checkin_at) {
+    const busy = items.map(x => ({ s: Date.parse(x.start), e: Date.parse(x.end ?? nowI) })).sort((a, b) => a.s - b.s)
+    const lastEnd = busy.reduce((m, x) => Math.max(m, x.e), Date.parse(d.checkin_at))
+    const winEnd = d.checkout_at ? Date.parse(d.checkout_at) : isToday ? now.getTime() : lastEnd
+    let cur = Date.parse(d.checkin_at)
+    const addGap = (a: number, b: number) => { if (b - a >= 15_000) items.push({ kind: 'gap', start: new Date(a).toISOString(), end: new Date(b).toISOString(), seconds: Math.round((b - a) / 1000) }) }
+    for (const b of busy) { if (b.s > cur) addGap(cur, Math.min(b.s, winEnd)); cur = Math.max(cur, b.e); if (cur >= winEnd) break }
+    if (cur < winEnd) addGap(cur, winEnd)
+    items.push({ kind: 'checkin', start: d.checkin_at, end: null, seconds: 0 })
+    if (d.checkout_at) items.push({ kind: 'checkout', start: d.checkout_at, end: null, seconds: 0 })
+  }
+  // flag anything that overlaps another work session or break (double-counted time)
+  const timed = items.filter(x => x.kind === 'work' || x.kind === 'break')
+  for (let a = 0; a < timed.length; a++) for (let b = a + 1; b < timed.length; b++) {
+    const A = timed[a], B = timed[b]
+    if (Date.parse(A.start) < Date.parse(B.end ?? nowI) && Date.parse(B.start) < Date.parse(A.end ?? nowI)) { A.overlap = true; B.overlap = true }
+  }
+  const order = { checkin: 0, work: 1, break: 1, gap: 1, checkout: 2 } as const
+  items.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : order[a.kind] - order[b.kind]))
+  const sum = (k: DayItem['kind']) => items.filter(x => x.kind === k).reduce((t, x) => t + x.seconds, 0)
+  const manualSec = manual.reduce((t, m) => t + m.seconds, 0)
+  const present = d?.checkin_at ? Math.max(0, secondsBetween(d.checkin_at, d.checkout_at ?? (isToday ? nowI : new Date(Math.max(...items.map(x => Date.parse(x.end ?? x.start)))).toISOString())) - sum('break')) : 0
+  return { date, day: d ?? null, items, manual, isToday, overlaps: items.filter(x => x.overlap).length,
+    totals: { workedSec: sum('work'), manualSec, breakSec: sum('break'), gapSec: sum('gap'), presentSec: present } }
+}
+
+export interface BreakInput { id?: number; date: string; start_at: string; end_at?: string | null; label?: string | null }
+export function saveBreak(b: BreakInput) {
+  const st = Date.parse(b.start_at); if (Number.isNaN(st)) throw new Error('Break needs a start time')
+  if (b.end_at && Date.parse(b.end_at) <= st) throw new Error('A break must end after it starts')
+  const d = ensureDay(b.date); const label = b.label?.trim() ? b.label.trim().slice(0, 60) : null
+  const end = b.end_at ? new Date(b.end_at).toISOString() : null
+  if (b.id) run('UPDATE day_break SET start_at=?, end_at=?, label=? WHERE id=?', new Date(st).toISOString(), end, label, b.id)
+  else run('INSERT INTO day_break(work_day_id,start_at,end_at,label) VALUES (?,?,?,?)', d.id, new Date(st).toISOString(), end, label)
+  return dayLog(b.date)
+}
+export function deleteBreak(id: number) {
+  const r = get('SELECT d.local_date FROM day_break b JOIN work_day d ON d.id=b.work_day_id WHERE b.id=?', id)
+  run('DELETE FROM day_break WHERE id=?', id); return r ? dayLog(r.local_date) : null
+}
+/** Correct a day's check-in / check-out ('HH:MM[:SS]' local; null leaves it as is, '' clears check-out). */
+export function setDayTimes(date: string, checkin: string | null, checkout: string | null) {
+  const d = ensureDay(date); const re = /^\d{2}:\d{2}(:\d{2})?$/
+  const at = (t: string) => { if (!re.test(t)) throw new Error('Time must be HH:MM or HH:MM:SS'); const x = new Date(`${date}T${t.length === 5 ? t + ':00' : t}`); if (Number.isNaN(+x)) throw new Error('Bad time'); return x.toISOString() }
+  const ci = checkin ? at(checkin) : d.checkin_at; const co = checkout === '' ? null : checkout ? at(checkout) : d.checkout_at
+  if (ci && co && co <= ci) throw new Error('Check-out must be after check-in')
+  run('UPDATE work_day SET checkin_at=?, checkout_at=?, checkin_edited=?, checkout_edited=? WHERE id=?', ci, co, checkin ? 1 : d.checkin_edited, checkout !== null ? 1 : d.checkout_edited, d.id)
+  return dayLog(date)
+}
 
 // ---------- browse ----------
 export interface Filter { from?: string; to?: string; project?: string; category?: string; source?: string; starred?: boolean; q?: string; trash?: boolean; limit?: number }
@@ -238,10 +435,10 @@ export function listEntries(f: Filter = {}) {
     w.push('e.id IN (SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?)')
     p.push(f.q.trim().split(/\s+/).map(t => `"${t.replace(/"/g, '')}"*`).join(' '))
   }
-  return all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
+  return decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
       (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
     FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id LEFT JOIN source s ON s.id=e.source_id
-    WHERE ${w.join(' AND ')} ORDER BY e.local_date DESC, COALESCE(e.start_at,e.created_at) DESC LIMIT ?`, ...p, f.limit ?? 500)
+    WHERE ${w.join(' AND ')} ORDER BY e.local_date DESC, COALESCE(e.start_at,e.created_at) DESC LIMIT ?`, ...p, f.limit ?? 500))
 }
 
 // ---------- insights ----------

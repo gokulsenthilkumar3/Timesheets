@@ -96,7 +96,7 @@ function registerIpc() {
     const fn = (api as Record<string, unknown>)[name]
     if (typeof fn !== 'function') throw new Error(`Unknown api: ${name}`)
     const r = fn(...args)
-    if (!/^(get|list|lists|today|day|insights|report|entries|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
+    if (!/^(get|list|lists|today|day|dayLog|insights|report|entries|entrySessions|weekGrid|missing)/.test(name)) {   // any write -> refresh all windows
       BrowserWindow.getAllWindows().forEach(w => w.webContents.send('changed')); ipcMain.emit('tray:refresh')
     }
     return r

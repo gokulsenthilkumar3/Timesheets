@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
-import { useData, daysAgo, ymd, hm, fmtDate } from '../hooks'
+import { useData, daysAgo, ymd, hm, fmtDate, openDay } from '../hooks'
 import { Chips, Empty, Icon, Modal } from '../ui'
 
 const PRESETS = [{ v: 'today', label: 'Today' }, { v: '7', label: '7 days' }, { v: '30', label: '30 days' }, { v: '90', label: 'Quarter' }, { v: 'year', label: 'This year' }, { v: 'all', label: 'All time' }]
@@ -36,7 +36,7 @@ export function Entries() {
     {rows && rows.length >= LIMIT && <div className="banner"><Icon name="alert" /> Showing the newest {LIMIT} entries. Narrow the date range or filters to see the rest (reports and CSV export include everything).</div>}
     {!rows?.length ? <div className="card"><Empty icon="search" title={f.trash ? 'Trash is empty' : 'No entries match'} hint="Try a wider date range or clear the filters." /></div> :
       Object.entries(days).map(([date, es]) => <div className="entries" key={date} style={{ marginBottom: 12 }}>
-        <div className="dayhead">{fmtDate(date)} <span>{hm(es.reduce((s, e) => s + e.minutes, 0))} · {es.length} {es.length === 1 ? 'entry' : 'entries'}</span></div>
+        <div className="dayhead"><button className="link" onClick={() => openDay(date)} title="Show this day hour by hour">{fmtDate(date)}</button> <span>{hm(es.reduce((s, e) => s + e.minutes, 0))} · {es.length} {es.length === 1 ? 'entry' : 'entries'}</span></div>
         {es.map(e => <EntryRow key={e.id} e={e} trash={f.trash} onEdit={setEdit} onChanged={reload} />)}</div>)}
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); reload() }} /></Modal>}
     {adding && <Modal title="Add entry" onClose={() => setAdding(false)}><EntryForm allowTimer={false} onDone={() => { setAdding(false); reload() }} /></Modal>}

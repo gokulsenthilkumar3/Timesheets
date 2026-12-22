@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { call, useData } from '../hooks'
-import { Chips, Dot, Icon, useToast } from '../ui'
+import { Chips, Dot, Icon, TimeInput, useToast } from '../ui'
 import { getThemePref, setThemePref, ThemePref } from '../theme'
 import type { VoiceStatus } from '../global'
 
@@ -48,7 +48,7 @@ export function Settings() {
         <span className="mute small">{describe(r)}</span></div>
       <div className="row" style={{ marginTop: 10 }}>
         <label style={{ width: 280 }}>Message<input value={r.label ?? ''} onChange={e => upd(r.id, { label: e.target.value })} /></label>
-        {r.time_local !== null && <label>Time<input type="time" value={r.time_local} onChange={e => upd(r.id, { time_local: e.target.value })} /></label>}
+        {r.time_local !== null && <label>Time (24-hour)<TimeInput seconds={false} value={r.time_local} onChange={v => upd(r.id, { time_local: v })} /></label>}
         {r.interval_min !== null && <label style={{ width: 120 }}>Every (min)<input type="number" min={5} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} /></label>}
         <label>Days<DayPicker value={r.weekdays} onChange={v => upd(r.id, { weekdays: v })} /></label>
         <button className="btn right" onClick={() => saveRem(r)}>Save</button></div></div>)}

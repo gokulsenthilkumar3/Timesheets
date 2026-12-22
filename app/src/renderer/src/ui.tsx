@@ -1,3 +1,4 @@
+import { parseClock, fmtClockSec } from '../../core/time'
 import { createContext, ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---------- icons (stroke icons, 24px grid) ----------
@@ -92,4 +93,38 @@ export const Dot = ({ color, size = 9 }: { color?: string | null; size?: number 
   <i className="cdot" style={{ width: size, height: size, background: color || 'var(--mute)' }} />
 export function Empty({ icon, title, hint }: { icon: string; title: string; hint?: string }) {
   return <div className="empty"><Icon name={icon} size={26} /><b>{title}</b>{hint && <span>{hint}</span>}</div>
+}
+
+// ---------- 24-hour time input ----------
+/**
+ * Always 24-hour, independent of Windows' regional settings. Accepts "14", "1430", "14:30", "14:30:15", "2:30pm" and
+ * normalises to HH:MM:SS (or HH:MM when seconds=false). Up/Down nudge by a minute (Shift = 15 min, Ctrl = 1 second).
+ * onChange fires with a normalised value as soon as the text is a complete time, or with '' when cleared.
+ */
+export function TimeInput({ value, onChange, seconds = true, disabled, placeholder, className, ...aria }:
+  { value: string; onChange: (v: string) => void; seconds?: boolean; disabled?: boolean; placeholder?: string; className?: string } & Record<string, any>) {
+  const [t, setT] = useState(value); const [focus, setFocus] = useState(false); const [bad, setBad] = useState(false)
+  useEffect(() => { if (!focus) { setT(value); setBad(false) } }, [value, focus])
+  const norm = (sec: number) => fmtClockSec(sec, seconds)
+  const commit = () => {
+    setFocus(false); const x = t.trim()
+    if (!x) { setBad(false); setT(''); if (value) onChange(''); return }
+    const sec = parseClock(x); if (sec === null) { setBad(true); return }
+    const n = norm(sec); setBad(false); setT(n); if (n !== value) onChange(n)
+  }
+  const nudge = (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault(); const cur = parseClock(t) ?? parseClock(value) ?? 0
+    const step = e.ctrlKey ? 1 : e.shiftKey ? 900 : 60; const next = (cur + (e.key === 'ArrowUp' ? step : -step) + 86400) % 86400
+    setT(norm(next)); onChange(norm(next))
+  }
+  return <input {...aria} className={className} inputMode="numeric" autoComplete="off" spellCheck={false} disabled={disabled} maxLength={11}
+    value={t} placeholder={placeholder ?? (seconds ? 'HH:MM:SS' : 'HH:MM')} aria-invalid={bad || undefined} title={aria.title ?? '24-hour time. Up/Down arrows adjust.'}
+    onFocus={() => setFocus(true)} onBlur={commit}
+    onChange={e => {
+      const v = e.target.value; setT(v); setBad(false)
+      // push complete times live so duration fields update while typing ("14:30", "14:30:15", "1430", "143015")
+      if (/^\d{1,2}:\d{2}(:\d{2})?$/.test(v) || /^\d{4}(\d{2})?$/.test(v)) { const sec = parseClock(v); if (sec !== null) onChange(norm(sec)) }
+    }}
+    onKeyDown={e => { nudge(e); if (e.key === 'Enter') commit() }} />
 }

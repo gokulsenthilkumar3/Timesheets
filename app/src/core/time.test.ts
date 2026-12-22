@@ -24,3 +24,33 @@ describe('parseDuration', () => {
   it('invalid', () => { expect(parseDuration('abc')).toBeNaN(); expect(parseDuration('')).toBeNaN() })
   it('iso week', () => { expect(isoWeekId('2026-12-22')).toBe('2026-W52'); expect(isoWeekId('2026-01-01')).toBe('2026-W01') })
 })
+
+import { parseDurationSec, parseClock, fmtClockSec, fmtDur, durToInput, splitAtMidnight, secondsBetween } from './time'
+describe('seconds-aware durations', () => {
+  it('parses every shape the user types', () => {
+    const c: Array<[string, number]> = [['90', 5400], ['1.5h', 5400], ['1h30', 5400], ['1h 30m', 5400], ['45m', 2700], ['30s', 30], ['1h 1m 1s', 3661],
+      ['1 hour 5 minutes 10 seconds', 3910], ['1:30', 5400], ['1:01:01', 3661], ['2h', 7200], ['1m30', 90], ['half', NaN] as any, ['', NaN] as any, ['1h 1h', NaN] as any, ['5x', NaN] as any]
+    for (const [i, o] of c) expect(parseDurationSec(i), i).toBe(o)
+  })
+  it('old minute API still works', () => { expect(parseDuration('1h30')).toBe(90); expect(parseDuration('1:30')).toBe(90); expect(parseDuration('bad')).toBeNaN() })
+  it('round-trips and formats', () => {
+    expect(fmtDur(3661)).toBe('1h 01m 01s'); expect(fmtDur(2700)).toBe('45m'); expect(fmtDur(2730)).toBe('45m 30s'); expect(fmtDur(45)).toBe('45s'); expect(fmtDur(3600)).toBe('1h 00m')
+    for (const n of [1, 59, 60, 61, 3599, 3600, 3661, 86399]) expect(parseDurationSec(durToInput(n)), String(n)).toBe(n)
+  })
+})
+describe('24-hour clock', () => {
+  it('parses', () => {
+    const c: Array<[string, number | null]> = [['14', 50400], ['1430', 52200], ['14:30', 52200], ['14:30:15', 52215], ['2:30pm', 52200], ['12am', 0], ['12pm', 43200], ['9', 32400], ['24:00', null], ['14:60', null], ['abc', null], ['13pm', null]]
+    for (const [i, o] of c) expect(parseClock(i), i).toBe(o)
+    expect(fmtClockSec(52215)).toBe('14:30:15'); expect(fmtClockSec(52215, false)).toBe('14:30')
+  })
+})
+describe('midnight split', () => {
+  it('splits a session crossing midnight into two days', () => {
+    const s = new Date(2026, 11, 21, 23, 30, 0), e = new Date(2026, 11, 22, 0, 45, 30)
+    const p = splitAtMidnight(s.toISOString(), e.toISOString())
+    expect(p.map(x => x.date)).toEqual(['2026-12-21', '2026-12-22'])
+    expect(secondsBetween(p[0].start, p[0].end)).toBe(1800); expect(secondsBetween(p[1].start, p[1].end)).toBe(45 * 60 + 30)
+  })
+  it('keeps a same-day session whole', () => { const s = new Date(2026, 11, 21, 14, 0, 0), e = new Date(2026, 11, 21, 15, 0, 0); expect(splitAtMidnight(s.toISOString(), e.toISOString())).toHaveLength(1) })
+})

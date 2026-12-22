@@ -160,3 +160,22 @@ Electron + React + TS + SQLite; local-only; three-hours model (present/logged/co
 **Measured (this PC, CPU only, synthetic Windows TTS voice, so real speech will differ):** model load 1.8 s; 3.8-8 s clips transcribe in 1.4-2.6 s (tiny) and 2.2-2.6 s (base). Both got every number and the sentence right; "EverGreen" was heard as "forever green" (fixed by the vocabulary list); base heard "pull request" as "poll request" once. Dictation is therefore a fast first draft that the form shows for review before saving, never saved silently.
 
 **Not done / limits:** English only (`.en` models); no real human voices or accents tested; no GPU path; no push-to-talk hotkey outside the app window; not tested with a Bluetooth headset or with several microphones.
+
+## 15. Sessions, seconds and the day log (added)
+**Asked for:** durations with minutes and seconds; start and end times (24-hour) that produce the duration; one task with several start/end spans over several days that totals correctly; click a date and see what was done from start to end, including lunch and gaps, to the second.
+
+| Decision | Choice | Why |
+|---|---|---|
+| Duration unit | `entry.seconds` is authoritative; `minutes` is kept as `seconds/60.0` (REAL) | every existing report/insight keeps working and stays exact; no rounding drift |
+| Sessions | new table `entry_span(entry_id,start_at,end_at,seconds)`; `entry.start_at/end_at` stay as first-start/last-end caches | a v1 timed entry is simply one session; the single-running-timer rule moved to a unique index on spans |
+| Task over several days | one `entry` row per day, linked by `series_id`; the edit dialog edits the whole series as one list of sessions | per-day totals, week grid, insights and exports are unchanged and correct; no aggregate had to be rewritten |
+| Midnight | a session crossing midnight is split into two days automatically; a timer left running is capped at 23:59:59 of its day | a day never absorbs the next day's time |
+| Validation | end after start, max 24 h per session, no overlap inside one task, one running session | bad data cannot be stored; nothing half-saved (transaction) |
+| Overlaps between different tasks | allowed but flagged in the day log | real work overlaps (meeting while coding); silent double counting is the danger |
+| Day log | `dayLog(date)`: sessions, labelled breaks, gaps >= 15 s between check-in and check-out (or now), check-in/out markers, totals | answers "what did I do on 20 Dec" without opening each entry |
+| Time input | own `TimeInput` (24-hour, `14`, `1430`, `14:30:15`, `2:30pm`, arrows nudge); native `type=time` removed everywhere | Windows regional settings would otherwise show AM/PM |
+| Migration | `schema-v2.sql`, transactional, `PRAGMA user_version=2`, `timesheets.db.v1.bak` written first when data exists | tested with a real v1 file holding a timed, a duration-only and a running entry |
+
+**Verified:** 88 unit/integration tests (incl. the lunch / 30-second-gap example and the v1 migration); in the built app: Start 14:00 + End 15:00:30 gives `1h 30s`, Start + `45m` gives the end, a second session on tomorrow gives a 2-day series (`3h 00m 30s`), the Day log lists each step to the second, no horizontal overflow from 1200 down to 320 px, and no AM/PM anywhere.
+
+**Limits:** gaps shorter than 15 s are not shown; a session cannot be entered as "22:00 to 01:00" in one row (add one on each date, or it is split if saved that way via the API); the date picker itself still uses the Windows date format; editing one day of a multi-day task goes through the whole-task dialog; no real-human testing of the form's ergonomics.

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { call } from './hooks'
-import { Modal } from './ui'
+import { Modal, TimeInput } from './ui'
 
 /** First-run setup: target hours + reminder times. Shown once (setting `onboarded`). */
 export function Onboarding({ onDone }: { onDone: () => void }) {
@@ -20,8 +20,8 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
       <p className="mute" style={{ marginTop: 0 }}>Private, local, manual. Three quick settings so reminders fit your day. You can change all of this later in Settings.</p>
       <div className="grid">
         <label>Target hours per day<input type="number" step="0.5" value={target} onChange={e => setTarget(e.target.value)} /></label>
-        <label>Remind me to check in at<input type="time" value={cin} onChange={e => setCin(e.target.value)} /></label>
-        <label>Remind me to check out at<input type="time" value={cout} onChange={e => setCout(e.target.value)} /></label>
+        <label>Remind me to check in at<TimeInput seconds={false} value={cin} onChange={setCin} /></label>
+        <label>Remind me to check out at<TimeInput seconds={false} value={cout} onChange={setCout} /></label>
         <label>Nudge to log every (min)<input type="number" min={15} value={nudge} onChange={e => setNudge(e.target.value)} /></label>
       </div>
       <p className="mute small">Tip: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> quick-add from anywhere, <kbd>Ctrl</kbd>+<kbd>K</kbd> command palette, <kbd>N</kbd> new entry.</p>
