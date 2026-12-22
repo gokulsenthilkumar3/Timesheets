@@ -26,8 +26,11 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     ref: initial?.external_ref ?? '', star: !!initial?.is_achievement, date: initial?.local_date ?? ymd(), tags: initial?.tags ?? '',
     start: hhmmLocal(initial?.start_at)
   })
-  const [err, setErr] = useState(''); const [open, setOpen] = useState(!compact)
-  const titleRef = useRef<HTMLInputElement>(null)
+  const [err, setErr] = useState(''); const [bad, setBad] = useState<'title' | 'dur' | null>(null); const [open, setOpen] = useState(!compact)
+  const titleRef = useRef<HTMLInputElement>(null); const durRef = useRef<HTMLInputElement>(null)
+  /** Show an error, mark the offending field (aria-invalid + aria-describedby) and move focus to it. */
+  const fail = (m: string, field: 'title' | 'dur' | null = null) => { setErr(m); setBad(field); (field === 'dur' ? durRef : titleRef).current?.focus() }
+  const a11y = (field: 'title' | 'dur') => ({ 'aria-invalid': bad === field || undefined, 'aria-describedby': bad === field ? 'entry-err' : undefined } as const)
   useEffect(() => { if (autoFocus) titleRef.current?.focus() }, [focusSignal, autoFocus])
   useEffect(() => { if (!compact) return; const h = () => titleRef.current?.focus(); window.addEventListener('ts-focus-quicklog', h); return () => window.removeEventListener('ts-focus-quicklog', h) }, [compact])
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v }))
@@ -44,17 +47,17 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   const reset = () => { setF(p => ({ ...p, title: '', dur: '', details: '', impact: '', ref: '', star: false, tags: '', start: '' })); titleRef.current?.focus() }
 
   async function save() {
-    setErr('')
+    setErr(''); setBad(null)
     const minutes = f.dur ? parseDuration(f.dur) : 0
-    if (!f.title.trim()) return setErr('What did you do? Add a short title.')
-    if (Number.isNaN(minutes)) return setErr('Duration: try 90, 1.5h, 1h30 or 45m')
-    if (!edit && minutes === 0) return setErr('Add a duration (or use Start timer).')
+    if (!f.title.trim()) return fail('What did you do? Add a short title.', 'title')
+    if (Number.isNaN(minutes)) return fail('Duration: try 90, 1.5h, 1h30 or 45m', 'dur')
+    if (!edit && minutes === 0) return fail('Add a duration (or use Start timer).', 'dur')
     try { await call('saveEntry', payload(running ? 0 : minutes)); remember(); toast(edit ? 'Entry updated' : `Logged ${hm(minutes)} · ${f.title.trim()}`, { kind: 'ok' }); if (!edit) reset(); onDone?.() }
-    catch (e: any) { setErr(e.message) }
+    catch (e: any) { fail(e.message) }
   }
   async function startTimer() {
-    setErr(''); if (!f.title.trim()) return setErr('What are you starting? Add a short title.')
-    try { await call('startTimer', payload()); remember(); toast('Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { setErr(e.message) }
+    setErr(''); setBad(null); if (!f.title.trim()) return fail('What are you starting? Add a short title.', 'title')
+    try { await call('startTimer', payload()); remember(); toast('Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { fail(e.message) }
   }
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key !== 'Enter') return
@@ -80,8 +83,8 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
       {opt('dl-p', lists?.projects)}{opt('dl-c', lists?.categories)}{opt('dl-s', lists?.sources)}
       {compact ? (
         <div className="qlog">
-          <label>What did you do / are doing?<input ref={titleRef} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
-          <label>Duration<input value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m" /></label>
+          <label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
+          <label>Duration<input ref={durRef} {...a11y('dur')} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m" /></label>
           <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
           <div className="row" style={{ flexWrap: 'nowrap' }}>
             <button className="btn pri" onClick={save}><Icon name="plus" /> Log</button>
@@ -89,14 +92,14 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
         </div>
       ) : (
         <div className="grid">
-          <label className="full">What did you do / are doing?<input ref={titleRef} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
-          <label>{running ? 'Duration (timer running)' : 'Duration'}<input disabled={running} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m · 90" /></label>
+          <label className="full">What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label>
+          <label>{running ? 'Duration (timer running)' : 'Duration'}<input ref={durRef} {...a11y('dur')} disabled={running} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="1h30 · 45m · 90" /></label>
           <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
           {details}
         </div>
       )}
       {compact && open && <div className="grid" style={{ marginTop: 10 }}>{details}</div>}
-      {err && <div role="alert" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
+      {err && <div id="entry-err" role="alert" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
       <div className="row" style={{ marginTop: 10 }}>
         {!compact && <button className="btn pri" onClick={save}>{edit ? 'Save changes' : <><Icon name="plus" /> Log it</>}</button>}
         {!compact && allowTimer && !edit && <button className="btn" onClick={startTimer}><Icon name="play" /> Start timer</button>}

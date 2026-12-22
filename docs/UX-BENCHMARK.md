@@ -108,3 +108,34 @@ Microsoft recommends standard controls because they bring established accessibil
 **P3: polish:** in-app help and shortcut cheat sheet with an explanation of present/logged/coverage; list virtualisation or paging; localisation of strings; reconsider Tauri if footprint matters.
 
 **Verdict.** On the core job (private manual log, check-in/out, impact capture, review reports) we are at or ahead of the market. On accessibility we are not compliant, and on the one functional feature every leader ships, idle detection, we are missing. Neither is hard to close, but until P1 and item 7 are done the honest claim is "good, not yet at global standard".
+
+---
+
+## 7. Remediation of the P1 standards failures (2026-12-22, same day)
+Re-ran the identical automated audit on the rebuilt app (8 pages x 2 themes) plus targeted keyboard tests.
+
+| Failure found in section 1 | Before | After | How |
+|---|---|---|---|
+| 3.1.1 page language | none | `lang="en"` | `index.html` |
+| 2.4.1 bypass blocks | no skip link | "Skip to content" link, focuses `<main>` (verified); page `<title>` follows the page | `App.tsx` |
+| Headings | 0 `<h1>` | 1 `<h1>` per page | page titles are now `<h1>` |
+| 4.1.2 nested interactive rows | 78 | 0 | rows are plain; the title is the single edit `<button>`, Star/Edit/Delete are sibling buttons with names; star keeps `aria-pressed` |
+| 2.4.3 dialog focus | Tab escaped, focus not restored | focus moves in, trapped both directions (40x Tab and 40x Shift+Tab never leave), Esc closes, focus returns to the row title button, dialog labelled by its heading | `Modal` in `ui.tsx` |
+| 1.4.11 control boundaries | 68 failing (1.3-1.5:1) | 0 | new `--ctl` token (dark #6a7285, light #7f889b), 3.3-3.9:1 |
+| 1.4.3 placeholders | 8 failing | 0 | placeholder opacity removed (>= 4.5:1) |
+| 1.4.3 weekend headers | 3.12 / 2.40:1 | pass | tint instead of opacity |
+| 1.4.10 reflow at 320 px | 4 pages overflow | 0 of 5 tested pages overflow | grids use `min(Npx,100%)`, labels `min-width:0`, quick-log stacks <= 480 px |
+| 2.5.8 target size | 16 px checkboxes | all targets >= 24 px (checkbox 24 px, row title 28 px) | CSS |
+| Text under 12 px | 11, 11.5, 11.67 px | none | CSS incl. `<small>` |
+| 3.3.1 errors | text only | `aria-invalid` + `aria-describedby`, focus moves to the invalid field | `EntryForm` |
+| Silent failures (heuristic 9) | console only | an unhandled backend error now raises a toast (verified) | `hooks.ts`, `ToastProvider` |
+
+Automated tally of failing items (text / placeholder / control-boundary / small-target / name / nested): 4 / 8 / 68 / 2 / 2 / 78 before, 0 / 0 / 0 / 0 / 0 / 0 after. Tests: 55 pass, type-check clean.
+
+**Still open / not claimed:**
+- No screen-reader session was run; conformance is assessed by automated measurement and keyboard tests only.
+- Reflow was tested on Today, Week, Entries, Insights and Settings, not on Achievements, Reviews and Reports.
+- Native `<input type="time">` segments (3 tab stops each) were not visually checked for focus indication.
+- Search-box/Today auto-focus on load means the skip link is not the very first Tab stop on Today (by design, the quick-log field is focused).
+- Performance after the change is within noise of before (Entries 1,000 rows: 637-1,282 ms over 3 runs vs 560 ms; Week page 25-95 ms).
+- P2 (idle detection, snooze, continue-last-entry, inline Week cells) is not started.

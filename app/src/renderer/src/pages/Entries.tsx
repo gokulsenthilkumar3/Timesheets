@@ -23,12 +23,12 @@ export function Entries() {
     <select aria-label={label} value={f[k]} onChange={e => set(k, e.target.value)} style={{ width: 150 }}><option value="">{label}</option>{items?.map(i => <option key={i.id}>{i.name}</option>)}</select>
   const days: Record<string, any[]> = {}; rows?.forEach(e => (days[e.local_date] ??= []).push(e))
   return (<>
-    <div className="pagehead"><h2>Entries</h2><span className="sub">{rows?.length ?? 0} entries · {hm(total)}</span>
+    <div className="pagehead"><h1>Entries</h1><span className="sub">{rows?.length ?? 0} entries · {hm(total)}</span>
       <button className="btn pri right" onClick={() => setAdding(true)}><Icon name="plus" /> Add entry</button></div>
     <div className="card">
       <div className="row" style={{ marginBottom: 10 }}><Chips value={preset} options={PRESETS} onChange={setPreset} /></div>
       <div className="row">
-        <div className="grow" style={{ position: 'relative', minWidth: 220 }}><span style={{ position: 'absolute', left: 10, top: 9, color: 'var(--mute)' }}><Icon name="search" /></span>
+        <div className="grow" style={{ position: 'relative', minWidth: 'min(220px,100%)' }}><span style={{ position: 'absolute', left: 10, top: 9, color: 'var(--mute)' }}><Icon name="search" /></span>
           <input ref={search} aria-label="Search entries" style={{ width: '100%', paddingLeft: 32 }} placeholder="Search title, details, impact…  ( / )" value={f.q} onChange={e => set('q', e.target.value)} /></div>
         {sel('project', 'All projects', lists?.projects)}{sel('category', 'All categories', lists?.categories)}{sel('source', 'All tools', lists?.sources)}
         <button className={'chip' + (f.starred ? ' on' : '')} aria-pressed={f.starred} onClick={() => set('starred', !f.starred)}><Icon name="star" size={13} fill={f.starred} /> Achievements</button>

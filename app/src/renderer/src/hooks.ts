@@ -2,11 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 
 export const call = <T = any>(name: string, ...a: unknown[]) => window.ts.call<T>(name, ...a)
 
+/** Turn a rejected IPC call into a visible toast (LOCKED is handled by the lock screen instead). */
+export function reportError(e: unknown) {
+  const msg = String((e as any)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+  if (msg.includes('LOCKED')) return
+  window.dispatchEvent(new CustomEvent('ts-error', { detail: msg }))
+}
+
 /** Load data from the main process; reloads whenever any window changes data. */
 export function useData<T>(name: string, ...args: unknown[]): [T | null, () => void] {
   const [d, setD] = useState<T | null>(null)
   const key = JSON.stringify(args)
-  const load = useCallback(() => { call<T>(name, ...args).then(setD).catch(console.error) }, [name, key])
+  const load = useCallback(() => { call<T>(name, ...args).then(setD).catch(reportError) }, [name, key])
   useEffect(() => { load(); return window.ts.onChanged(load) }, [load])
   return [d, load]
 }

@@ -57,9 +57,11 @@ export function App() {
   ], [])
 
   const Page = PAGES.find(p => p[0] === page)![3] as React.ComponentType
+  useEffect(() => { document.title = `${PAGES.find(p => p[0] === page)![1]} · Timesheets` }, [page])
   const dark = resolvedTheme() === 'dark'
   return (
     <div className="app">
+      <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to content</a>
       <nav aria-label="Main">
         <div className="brand"><img src={icon} alt="" /><span>Timesheets</span></div>
         {PAGES.map(([k, label, ic]) => <button key={k} className={'nav' + (k === page ? ' on' : '')} aria-current={k === page ? 'page' : undefined} title={label} onClick={() => setPage(k)}><Icon name={ic} size={17} /><span className="lbl">{label}</span></button>)}
@@ -69,7 +71,7 @@ export function App() {
           <span>Private · local only</span>
         </div>
       </nav>
-      <main><div className="page"><Page /></div></main>
+      <main id="main" tabIndex={-1}><div className="page"><Page /></div></main>
       {pal && <Palette commands={commands} onClose={() => setPal(false)} />}
       {checkout && <CheckOutModal onClose={() => setCheckout(false)} />}
       {onboard && <Onboarding onDone={() => setOnboard(false)} />}

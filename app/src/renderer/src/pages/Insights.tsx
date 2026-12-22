@@ -35,7 +35,7 @@ export function Insights() {
   const maxWd = Math.max(1, ...r.byWeekday.map((w: any) => w.avgMin ?? 0))
   const dv = r.deltaVsTargetMin; const wkDelta = r.thisWeekMin - r.lastWeekMin
   return (<>
-    <div className="pagehead"><h2>Insights</h2>
+    <div className="pagehead"><h1>Insights</h1>
       <div className="right"><Chips value={range} onChange={setRange} options={[{ v: 7, label: '7 days' }, { v: 30, label: '30 days' }, { v: 90, label: '90 days' }, { v: 365, label: 'Year' }, { v: 0, label: 'YTD' }]} /></div></div>
     {r.daysCounted === 0 ? <div className="card"><Empty icon="chart" title="No finished days in this range yet" hint="Averages appear once a past day has logged time, or you check out." /></div> : <>
       {r.estimatedDays > 0 && <div className="banner"><Icon name="alert" /> {r.estimatedDays} of {r.daysCounted} days have no check-out, so their hours are estimated from logged time. Check out each day for exact numbers.</div>}
@@ -48,10 +48,10 @@ export function Insights() {
         <div className="stat"><span>Typical day</span><b>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</b><small>median in / out</small></div></div>
       <div className="card"><h3 style={{ marginTop: 0 }}>Hours per day <span style={{ textTransform: 'none', letterSpacing: 0 }}>(dashed = target; light bars = estimated)</span></h3><Trend daily={r.daily} target={r.targetMin} /></div>
       <div className="card"><h3 style={{ marginTop: 0 }}>Average by weekday</h3>
-        <div className="row" style={{ alignItems: 'flex-end', height: 130, gap: 14, flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90 }}>
+        <div className="row" style={{ alignItems: 'flex-end', height: 130, gap: 'clamp(2px, 1.5vw, 14px)', flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
           <div className="mute small">{w.avgMin != null ? hrs(w.avgMin) : ''}</div>
           <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 80, background: 'var(--acc)', borderRadius: 5, minHeight: w.avgMin ? 3 : 0 }} />{WD[w.weekday]}</div>)}</div></div></>}
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))' }}>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))' }}>
       <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory} /><Bars title="By tool" rows={r.bySource} /></div>
     {r.missingDays.length > 0 && <div className="card"><h3 style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h3><span className="mute">{r.missingDays.join(', ')}</span></div>}
   </>)

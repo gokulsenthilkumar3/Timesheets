@@ -51,7 +51,7 @@ export function Today() {
 
   return (<>
     <div className="pagehead">
-      <h2>Today</h2><span className="sub">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+      <h1>Today</h1><span className="sub">{new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })}</span>
       <div className="right row">
         {!inn && <button className="btn ok" onClick={() => act('checkIn', 'Checked in', plan || undefined)}><Icon name="play" /> Check in</button>}
         {inn && !out && <>

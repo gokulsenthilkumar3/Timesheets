@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, ReactNode, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 
 // ---------- icons (stroke icons, 24px grid) ----------
 const P: Record<string, string> = {
@@ -36,6 +36,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     const i = ++id.current; setItems(x => [...x.slice(-3), { id: i, msg, opts }])
     setTimeout(() => dismiss(i), opts?.undo ? 7000 : 3500)
   }, [])
+  useEffect(() => {   // failures nobody handled (rejected promises / IPC errors) must not be silent
+    const onErr = (e: Event) => toast('Something went wrong: ' + (e as CustomEvent).detail, { kind: 'bad' })
+    const onRej = (e: PromiseRejectionEvent) => { const m = String(e.reason?.message ?? e.reason); if (!m.includes('LOCKED')) toast('Something went wrong: ' + m.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' }) }
+    window.addEventListener('ts-error', onErr); window.addEventListener('unhandledrejection', onRej)
+    return () => { window.removeEventListener('ts-error', onErr); window.removeEventListener('unhandledrejection', onRej) }
+  }, [toast])
   return (<ToastCtx.Provider value={toast}>{children}
     <div className="toasts" role="status" aria-live="polite">
       {items.map(t => <div key={t.id} className={'toast ' + (t.opts?.kind ?? '')}>
@@ -46,13 +52,32 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     </div></ToastCtx.Provider>)
 }
 
-// ---------- modal ----------
+// ---------- modal (focus moves in, is trapped, and returns to the trigger; Esc closes) ----------
+const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 export function Modal({ title, onClose, children, width = 620 }: { title: string; onClose: () => void; children: ReactNode; width?: number }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => e.key === 'Escape' && onClose(); window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k) }, [onClose])
+  const ref = useRef<HTMLDivElement>(null)
+  const prev = useRef<Element | null>(document.activeElement)   // captured during first render, before anything inside takes focus
+  const close = useRef(onClose); close.current = onClose
+  const titleId = useId()
+  useEffect(() => {
+    const el = ref.current!
+    const items = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(n => n.offsetParent !== null)
+    if (!el.contains(document.activeElement)) { const l = items(); (l.find(n => n.getAttribute('aria-label') !== 'Close') ?? l[0] ?? el).focus() }
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') { e.stopPropagation(); close.current(); return }
+      if (e.key !== 'Tab') return
+      const l = items(); if (!l.length) { e.preventDefault(); return }
+      const inside = el.contains(document.activeElement)
+      if (e.shiftKey && (!inside || document.activeElement === l[0])) { e.preventDefault(); l[l.length - 1].focus() }
+      else if (!e.shiftKey && (!inside || document.activeElement === l[l.length - 1])) { e.preventDefault(); l[0].focus() }
+    }
+    document.addEventListener('keydown', key, true)
+    return () => { document.removeEventListener('keydown', key, true); const p = prev.current as HTMLElement | null; if (p && p !== document.body && document.contains(p)) p.focus() }
+  }, [])
   return (
     <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-modal="true" aria-label={title} style={{ width }}>
-        <div className="row" style={{ marginBottom: 12 }}><h2 style={{ margin: 0, fontSize: 17 }}>{title}</h2>
+      <div className="modal" ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} style={{ width }}>
+        <div className="row" style={{ marginBottom: 12 }}><h2 id={titleId} style={{ margin: 0, fontSize: 17 }}>{title}</h2>
           <button className="iconbtn right" aria-label="Close" onClick={onClose}><Icon name="x" /></button></div>
         {children}
       </div></div>)

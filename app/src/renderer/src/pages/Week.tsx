@@ -16,7 +16,7 @@ export function Week() {
   const today = ymd(); const workdays = g.workdays.filter(Boolean).length
   const isThisWeek = start === mondayOf(new Date())
   return (<>
-    <div className="pagehead"><h2>Week</h2>
+    <div className="pagehead"><h1>Week</h1>
       <span className="sub">{fmtDate(g.dates[0])} – {fmtDate(g.dates[6])}</span>
       <div className="right row">
         <button className="iconbtn" aria-label="Previous week" onClick={() => setStart(shift(start, -7))}><Icon name="chevL" /></button>

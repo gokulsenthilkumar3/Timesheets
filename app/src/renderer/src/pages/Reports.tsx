@@ -8,7 +8,7 @@ export function Reports() {
   useEffect(() => { call<string>('reportMarkdown', from, to).then(setMd) }, [from, to])
   const save = async (name: string, c: string) => { const p = await window.ts.saveText(name, c); if (p) toast('Saved ' + p, { kind: 'ok' }) }
   const preset = (d: number) => { setFrom(daysAgo(d)); setTo(ymd()) }
-  return (<><div className="pagehead"><h2>Reports</h2><span className="sub">Review-ready summary of any period</span></div>
+  return (<><div className="pagehead"><h1>Reports</h1><span className="sub">Review-ready summary of any period</span></div>
     <div className="card">
       <div className="row" style={{ marginBottom: 10 }}><Chips value={'' as string} onChange={v => preset(+v)} options={[{ v: '30', label: '30 days' }, { v: '90', label: 'Quarter' }, { v: '180', label: '6 months' }, { v: '365', label: 'Year' }]} />
         <input type="date" aria-label="From" value={from} onChange={e => setFrom(e.target.value)} /><span className="mute">to</span><input type="date" aria-label="To" value={to} onChange={e => setTo(e.target.value)} /></div>
