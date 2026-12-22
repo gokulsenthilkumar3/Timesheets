@@ -43,3 +43,39 @@ describe('un-archive and short gaps', () => {
     expect(api.dayLog(D).items.filter(i => i.kind === 'gap').map(g => g.seconds)).toEqual([5])
   })
 })
+
+describe('input validation (found by the scenario run)', () => {
+  it('rejects negative, NaN and over-24h durations', () => {
+    expect(() => api.saveEntry({ title: 'n', minutes: -5 })).toThrow(/positive/)
+    expect(() => api.saveEntry({ title: 'n', minutes: NaN })).toThrow(/positive/)
+    expect(() => api.saveEntry({ title: 'n', minutes: 60 * 24 * 30 })).toThrow(/24 hours/)
+    expect(api.saveEntry({ title: 'ok', minutes: 60 * 24 }).seconds).toBe(86400)
+  })
+  it('rejects impossible dates everywhere a day is created', () => {
+    for (const d of ['2026-02-30', '2025-13-45', 'garbage', '', '1850-01-01']) expect(api.isRealDate(d)).toBe(false)
+    expect(api.isRealDate('2028-02-29')).toBe(true); expect(api.isRealDate('2027-02-29')).toBe(false)
+    expect(() => api.saveEntry({ title: 'x', minutes: 5, local_date: '2026-02-30' })).toThrow(/valid date/)
+    expect(() => api.setDayTimes('nope', '09:00', null)).toThrow()
+  })
+  it('CSV export neutralises spreadsheet formulas but keeps normal text and numbers', () => {
+    api.saveEntry({ title: '=HYPERLINK("http://x","y")', minutes: 5 }); api.saveEntry({ title: '+cmd|calc', minutes: 5 }); api.saveEntry({ title: '@SUM(A1)', minutes: 5 }); api.saveEntry({ title: 'plain, "q"', minutes: 5 })
+    const csv = api.entriesCsv('2000-01-01', '2100-01-01')
+    expect(csv).toContain(`"'=HYPERLINK(""http://x"",""y"")"`); expect(csv).toContain(`"'+cmd|calc"`); expect(csv).toContain(`"'@SUM(A1)"`)
+    expect(csv).toContain('"plain, ""q"""'); expect(csv).not.toMatch(/,"=HYPERLINK/)
+  })
+  it('legacy import skips bad dates and bad hours but keeps good rows', () => {
+    const n = api.importLegacyCsv('date,hours,source,project,category,description,impact\n2025-03-03,1.5,ADO,P,Dev,Old work,\n2025-13-45,1,,,,Bad date,\n2025-03-04,abc,,,,Bad hours,\n2025-03-04,-2,,,,Negative,\n2025-03-05,2,,,,Good two,')
+    expect(n).toBe(2); expect(api.listEntries({ from: '2025-03-03', to: '2025-03-05' })).toHaveLength(2)
+  })
+})
+
+describe('stays fast with a lot of data (regression: per-day scans took 2.4 s at 8000 entries)', () => {
+  it('2 years / 4000 entries: insights, report, missing days all well under a second', () => {
+    const rows = ['date,hours,source,project,category,description,impact']
+    for (let i = 0; i < 4000; i++) { const d = new Date(2026, 11, 20); d.setDate(d.getDate() - (i % 730)); rows.push(`${d.toISOString().slice(0, 10)},${0.25 + (i % 8) * 0.25},ADO,P${i % 12},Dev,"Bulk ${i}",`) }
+    expect(api.importLegacyCsv(rows.join('\n'))).toBe(4000)
+    for (const [name, f] of [['insights', () => api.insights('2025-01-01', '2026-12-31')], ['report', () => api.reportMarkdown('2025-01-01', '2026-12-31')], ['missing', () => api.missingDays('2025-01-01', '2026-12-31')]] as const) {
+      const t = Date.now(); f(); expect(Date.now() - t, name).toBeLessThan(1000)
+    }
+  }, 30000)
+})

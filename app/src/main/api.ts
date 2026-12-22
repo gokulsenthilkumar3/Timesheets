@@ -56,7 +56,14 @@ export function archiveLookup(table: Lookup, id: number) { run(`UPDATE ${lookupT
 export function unarchiveLookup(table: Lookup, id: number) { run(`UPDATE ${lookupTable(table)} SET is_archived=0 WHERE id=?`, id); return lists() }
 
 // ---------- days ----------
+/** A real calendar date as YYYY-MM-DD (rejects 2026-02-30, 2025-13-45, garbage). */
+export function isRealDate(d: unknown): d is string {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false
+  const [y, m, dd] = d.split('-').map(Number); const x = new Date(y, m - 1, dd)
+  return y >= 1970 && y <= 2100 && x.getFullYear() === y && x.getMonth() === m - 1 && x.getDate() === dd
+}
 function ensureDay(date: string): Row {
+  if (!isRealDate(date)) throw new Error(`Not a valid date: ${String(date).slice(0, 20)}`)
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
   if (d) return d
   run('INSERT INTO work_day(local_date) VALUES (?)', date)
@@ -248,7 +255,10 @@ export function saveEntry(i: EntryInput) {
       const d = ensureDay(date)
       const hasSpans = !!base && !!get('SELECT 1 x FROM entry_span WHERE entry_id=?', base.id)
       const cleared = sessions !== undefined && sessions.length === 0          // explicit "no sessions": back to a plain duration
-      const secs = Math.max(0, Math.round(i.seconds ?? (i.minutes ?? 0) * 60))
+      const rawSecs = i.seconds ?? (i.minutes ?? 0) * 60
+      if (!Number.isFinite(rawSecs) || rawSecs < 0) throw new Error('Duration must be a positive number')
+      if (rawSecs > 86400) throw new Error('A single entry cannot be longer than 24 hours. Add sessions on separate days instead.')
+      const secs = Math.round(rawSecs)
       let id = base?.id
       if (base) {
         const timingKept = hasSpans && !cleared
@@ -523,10 +533,12 @@ export function insights(from: string, to: string) {
                     FROM work_day d WHERE local_date BETWEEN ? AND ? AND day_type IN ('work','wfh','travel') ORDER BY local_date`, from, to)
   // Exact days: checked in AND out. Estimated days: past days with logged time but no check-out (presence := logged time).
   const counted: Row[] = []
+  const brByDay = new Map<number, Row[]>()            // one query for every break in range, not one per day
+  for (const b of all(`SELECT b.* FROM day_break b JOIN work_day d ON d.id=b.work_day_id WHERE d.local_date BETWEEN ? AND ?`, from, to)) (brByDay.get(b.work_day_id) ?? brByDay.set(b.work_day_id, []).get(b.work_day_id)!).push(b)
   for (const d of days) {
     const logged = d.logged ?? 0
     if (d.checkin_at && d.checkout_at) {
-      const br = all('SELECT * FROM day_break WHERE work_day_id=?', d.id)
+      const br = brByDay.get(d.id) ?? []
       counted.push({ ...d, present: presentMinutes(d.checkin_at, d.checkout_at, br as any), logged, estimated: false })
     } else if (d.local_date < todayStr && logged > 0) counted.push({ ...d, present: logged, logged, estimated: true })
   }
@@ -639,7 +651,8 @@ export function reportMarkdown(from: string, to: string): string {
 }
 
 export function entriesCsv(from: string, to: string): string {
-  const q = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
+  // text that starts with = + - @ (or tab / CR) would run as a formula when the CSV is opened in Excel: prefix an apostrophe
+  const q = (v: any) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"` }
   const rows = listEntries({ from, to, limit: 100000 }).reverse()
   return ['date,hours,source,project,category,title,details,impact,starred,ref',
     ...rows.map(e => [e.local_date, (e.minutes / 60).toFixed(2), e.source, e.project, e.category, e.title, e.details, e.impact, e.is_achievement, e.external_ref].map(q).join(','))].join('\n')
@@ -656,7 +669,7 @@ export function importLegacyCsv(text: string): number {
   let n = 0
   tx(() => { for (const l of lines.slice(1)) {
     const [date, hours, source, project, category, description, impact] = parse(l)
-    if (!date || !description) continue
+    if (!isRealDate(date) || !description || !Number.isFinite(Number(hours)) || Number(hours) < 0 || Number(hours) > 24) continue
     saveEntry({ local_date: date, minutes: Math.round(Number(hours) * 60), source, project, category, title: description, impact: impact || null }); n++
   } })
   return n

@@ -27,6 +27,9 @@ export function openDb(file: string = dbPath()): DatabaseSync {
     d.exec('BEGIN')
     try { d.exec(schemaV2); d.exec('COMMIT') } catch (e) { d.exec('ROLLBACK'); throw e }
   }
+  // Speed-only indexes (idempotent, no schema-version change): per-day totals, breaks per day, and the one-running-timer lookups.
+  d.exec(`CREATE INDEX IF NOT EXISTS idx_entry_day ON entry(work_day_id) WHERE deleted_at IS NULL;
+          CREATE INDEX IF NOT EXISTS idx_break_day ON day_break(work_day_id);`)
   db = d
   return d
 }
