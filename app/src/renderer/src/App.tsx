@@ -118,7 +118,7 @@ export function App() {
         </div>
       </nav>
       {more && <div className="scrim" onClick={() => setMore(false)} />}
-      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'tasks' ? ' wide' : '') + (page === 'reports' ? ' doc' : '')}>{WEB && <ZoneWarning />}
+      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'reports' ? ' doc' : page === 'settings' ? ' setp' : '')}>{WEB && <ZoneWarning />}
         {place.pages.length > 1 && <div className="subnav" role="group" aria-label={place.label}>{place.pages.map(k => <button key={k} aria-pressed={k === page} className={k === page ? 'on' : ''} onClick={() => open(k)}>{PAGES.find(p => p[0] === k)![1]}</button>)}</div>}
         {page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main></div>
       {help && <Help onClose={() => setHelp(false)} />}
