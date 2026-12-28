@@ -115,6 +115,8 @@ export function Pop({ label, icon, count, menu, children }: { label: string; ico
   return <div className="popw" ref={ref}><button type="button" className={'btn quiet' + (count ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} /> {label}{!!count && <span className="cnt2">{count}</span>}</button>
     {open && <div className={'pop' + (menu ? ' menu' : '')} onClick={() => menu && setOpen(false)}>{children}</div>}</div>
 }
+/** The project's name on its own colour: the one place project colours are used for fill. */
+export const Tag = ({ color, children }: { color?: string | null; children: ReactNode }) => <span className="ptag" style={{ ['--c' as any]: color || 'var(--ctl)' }}>{children}</span>
 export const Dot = ({ color, size = 9 }: { color?: string | null; size?: number }) =>
   <i className="cdot" style={{ width: size, height: size, background: color || 'var(--mute)' }} />
 export function Empty({ icon, title, hint }: { icon: string; title: string; hint?: string }) {

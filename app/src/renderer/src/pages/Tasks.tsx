@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BUCKETS, bucketDate, dueBucket, parseQuick } from '../../../core/tasks'
 import { fmtDur, isoWeekday } from '../../../core/time'
 import { call, cmd, fmtDate, useData } from '../hooks'
-import { Dot, Empty, Icon, Modal, Pop, useToast } from '../ui'
+import { Dot, Empty, Icon, Modal, Pop, Tag, useToast } from '../ui'
 import { EntryForm } from '../EntryForm'
 import { BulkBar, Calendar, ImportTasks } from '../TaskTools'
 import { errText, PRIORITIES, Status, StatusEditor, TaskForm } from '../TaskForm'
@@ -68,7 +68,7 @@ export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Boa
       <div className="facts">
         {t.priority > 0 && <span style={{ color: p[2] }}><Icon name="flag" size={12} fill /> {p[1]}</span>}
         {t.due_date && <span className={late ? 'late' : ''}>{t.due_date === b.today ? 'Today' : fmtDate(t.due_date)}{t.due_time && ` ${t.due_time}`}{t.repeats && <> <Icon name="repeat" size={11} /><span className="sr">repeats</span></>}</span>}
-        {t.project && <span><Dot color={t.project_color} size={7} /> {t.project}</span>}
+        {line && t.project && <Tag color={t.project_color}>{t.project}</Tag>}
         {!!t.is_personal && <span>Personal</span>}
         {t.assignee && <span>→ {t.assignee}</span>}{t.created_by && <span>from {t.created_by}</span>}
         {t.sub_total > 0 && <span title="Subtasks done">{t.sub_done}/{t.sub_total} done</span>}
@@ -76,10 +76,10 @@ export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Boa
         {t.files > 0 && <span title="Files"><Icon name="file" size={11} /> {t.files}</span>}{t.comments > 0 && <span title="Comments"><Icon name="chat" size={11} /> {t.comments}</span>}
         {t.tags.map((g: string) => <span key={g}>#{g}</span>)}
       </div>{!!t.estimate_min && t.spent_sec >= 60 && <div className={'tprog' + (over ? ' over' : '')}><i style={{ width: Math.min(100, (t.spent_sec / 60 / t.estimate_min) * 100) + '%' }} /></div>}</div>
-    {!sel && <div className="tacts">
-      {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to…" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
+    {!sel && <div className="tacts">{!line && t.project && <Tag color={t.project_color}>{t.project}</Tag>}
+      {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to another column" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
       {!t.completed_at && <button className={'iconbtn' + (t.my_day ? ' on' : '')} aria-pressed={!!t.my_day} aria-label={`My day: ${t.title}`} title={t.my_day ? 'Remove from My day' : 'Add to My day'} onClick={() => act.myDay(t)}><Icon name="sun" /></button>}
-      {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className="iconbtn play" aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill size={14} /></button>}
+      {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className={'btn tgo' + (t.running_since ? ' stopit' : '')} aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill size={12} /> {t.running_since ? 'Stop' : 'Start'}</button>}
     </div>}</div>
 }
 
@@ -138,7 +138,7 @@ export function Tasks() {
     {show === 'trash' ? (shown.length ? <div className="tlist">{shown.map(t => <div className="tcard line" key={t.id}><span className="tbody"><b>{t.title}</b></span><button className="btn" onClick={() => call('restoreTask', t.id)}><Icon name="undo" /> Restore</button></div>)}</div> : <Empty icon="trash" title="No deleted tasks" hint="Deleted tasks stay here for 30 days." />)
       : mode === 'calendar' ? <Calendar tasks={shown} b={b} act={act} sel={picked ? { has: id => picked.has(id), flip } : undefined} onOpen={t => setOpen({ id: t.id })} onNew={due_date => setOpen({ initial: { ...start, due_date } })} />
       : !shown.length && (mode === 'list' || filtered || group !== 'status') ? <div className="card"><Empty icon="check" title={filtered ? 'No task matches these filters' : 'Nothing here'} hint={filtered ? undefined : 'Add a task above, or look in another view.'} /></div>
-      : <div className={mode === 'board' ? 'board' : 'tlist'}>{list.map(c => <section key={c.key} aria-label={`${c.label}, ${c.tasks.length} tasks`} className={(mode === 'board' ? 'bcol' : 'lsec') + (over?.col === c.key ? ' over' : '')}
+      : <div className={mode === 'board' ? 'board' : 'tlist'}>{list.map(c => <section key={c.key} aria-label={`${c.label}, ${c.tasks.length} tasks`} className={(mode === 'board' ? 'bcol' : 'lsec') + (over?.col === c.key ? ' over' : '')} style={{ ['--k' as any]: c.color || 'var(--ctl)' }}
         onDragOver={e => { if (drag.current && (c.patch || drag.current.from === c.key)) { e.preventDefault(); const id = spot(e); if (over?.col !== c.key || over.id !== id) setOver({ col: c.key, id }) } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }} onDrop={e => drop(c, e)}>
         <h2><Dot color={c.color} /> <span className="qsn">{c.label}</span> <span className="cnt2">{c.tasks.length}</span>{show === 'active' && c.key !== 'fin' && c.key !== 'late' && <button className="iconbtn right" aria-label={`New task in ${c.label}`} title={`New task in ${c.label}`} onClick={() => setOpen({ initial: { ...start, ...c.start } })}><Icon name="plus" /></button>}</h2>
         <div className="bcards">{c.tasks.map(t => <div key={t.id} data-id={t.id} draggable={!picked} className={over?.col === c.key && over.id === t.id && sort === 'manual' ? 'before' : ''} onDragStart={e => { drag.current = { t, from: c.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.current = null; setOver(null) }}>

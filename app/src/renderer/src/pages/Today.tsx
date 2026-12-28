@@ -7,15 +7,15 @@ import { TodayTasks } from './Tasks'
 import { call, useData, hm, hms, clock, cmd, fmtDate, ymd, openDay } from '../hooks'
 import { Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
-/** One bar for the whole day: logged, present but not logged, and what is left of the target. */
-function DayMeter({ t, onLog }: { t: any; onLog: () => void }) {
-  const d = t.day, inn = !!d?.checkin_at, gap = Math.max(0, t.presentMin - t.loggedMin); const scale = Math.max(t.targetMin, t.presentMin, t.loggedMin, 1), w = (m: number) => (m / scale) * 100 + '%'
-  const left = t.targetMin - t.presentMin
-  return <section className="meter2" aria-label="Your day so far">
-    <div className="mline"><span className="mbig">{hm(t.loggedMin)}</span><span className="mute">logged of {hm(t.targetMin)}</span>
-      <span className="mfacts">{inn ? <><span>In {clock(d.checkin_at)}{d.checkout_at && `, out ${clock(d.checkout_at)}`}</span><span>{hm(t.presentMin)} present</span>{!d.checkout_at && left > 0 && <span>{hms(left)} to go</span>}</> : <span>Not checked in</span>}</span></div>
-    <div className="mbar" role="img" aria-label={`${hm(t.loggedMin)} logged, ${hm(t.presentMin)} present, target ${hm(t.targetMin)}`}><i className="mlog" style={{ width: w(Math.min(t.loggedMin, scale)) }} /><i className="mgap" style={{ width: w(gap) }} />{scale > t.targetMin && <i className="mtarget" style={{ left: w(t.targetMin) }} />}</div>
-    {gap >= 10 && inn && <div className="mnote"><i className="mkey" />{hms(gap)} present but not logged <button className="link" onClick={onLog}>Log it</button></div>}
+/** The four numbers of the day. */
+function DayStats({ t, gaps, onLog }: { t: any; gaps: number; onLog: () => void }) {
+  const [b] = useData<any>('listTasks'); const d = t.day, inn = !!d?.checkin_at, gap = Math.max(0, t.presentMin - t.loggedMin), left = t.targetMin - t.presentMin
+  const mine = (b?.tasks ?? []).filter((x: any) => !x.completed_at && !x.assignee && (x.my_day || x.running_since || (x.due_date && x.due_date <= b.today))), late = mine.filter((x: any) => x.due_date && x.due_date < b.today).length
+  return <section className="stats dstats" aria-label="Your day so far">
+    <div className="stat"><span>Logged</span><b>{hm(t.loggedMin)}</b><div className="bar"><i style={{ width: Math.min(100, (t.loggedMin / Math.max(1, t.targetMin)) * 100) + '%' }} /></div><small>of {hm(t.targetMin)}</small></div>
+    <div className="stat"><span>Present</span><b>{inn ? hm(t.presentMin) : '–'}</b><small>{!inn ? 'Not checked in' : `In ${clock(d.checkin_at)}` + (d.checkout_at ? `, out ${clock(d.checkout_at)}` : left > 0 ? `, ${hms(left)} to go` : '')}</small></div>
+    <div className={'stat' + (inn && gap >= 10 ? ' amber' : '')}><span>Not logged</span><b>{inn ? hms(gap) : '–'}</b>{inn && gap >= 10 ? <button className="btn" onClick={onLog}>Log it</button> : <small>{inn ? 'All accounted for' : 'Starts when you check in'}</small>}{inn && gap >= 10 && gaps > 1 && <small> {gaps} gaps</small>}</div>
+    <div className="stat"><span>To do today</span><b>{mine.length}</b><small className={late ? 'late' : ''}>{late ? `${late} late` : 'None late'}</small></div>
   </section>
 }
 
@@ -54,17 +54,17 @@ export function Today() {
     {miss && miss.length > 0 && <div className="banner"><Icon name="alert" /><span>Nothing logged on {miss.length} workday{miss.length > 1 ? 's' : ''}:</span>
       {miss.slice(-6).map(m => <button key={m} className="chip" onClick={() => setAdding({ date: m })}>{fmtDate(m)}</button>)}</div>}
 
-    <DayMeter t={t} onLog={() => { const g = log.items.filter((i: any) => i.kind === 'gap').sort((a: any, b: any) => b.seconds - a.seconds)[0]; setAdding(g ? { date: ymd(), start: fmtLocal(g.start), end: fmtLocal(g.end) } : { date: ymd() }) }} />
+    <DayStats t={t} gaps={log.items.filter((i: any) => i.kind === 'gap' && i.seconds >= 600).length} onLog={() => { const g = log.items.filter((i: any) => i.kind === 'gap').sort((a: any, b: any) => b.seconds - a.seconds)[0]; setAdding(g ? { date: ymd(), start: fmtLocal(g.start), end: fmtLocal(g.end) } : { date: ymd() }) }} />
 
     <div className="split">
       <div>
         <input className="plan" aria-label="Plan for today" value={plan} onChange={e => setPlan(e.target.value)} onBlur={savePlan} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder={inn ? 'What would make today a good day?' : 'Plan for today (saved when you check in)'} />
         <TodayTasks />
-        <section className="block"><div className="bhead"><h2>Logged</h2><span className="cnt2">{t.entries.length}</span></div>
+        <section className="block"><div className="bhead"><h2>Logged today</h2><span className="cnt2">{t.entries.length}</span></div>
           {t.entries.length ? <div className="entries">{t.entries.map((e: any) => <EntryRow key={e.id} e={e} onEdit={setEdit} onChanged={all} />)}</div>
             : <Empty icon="clock" title="Nothing logged yet" hint="Type what you are doing at the top and press Enter. Or click a time on the right." />}</section>
       </div>
-      <aside className="side" aria-label="Timeline of today"><div className="bhead"><h2>Timeline</h2><button className="link right" onClick={() => openDay(ymd())}>Open day</button></div>
+      <aside className="side block" aria-label="Timeline of today"><div className="bhead"><h2>Timeline</h2><button className="link right" onClick={() => openDay(ymd())}>Open day</button></div>
         <DayTimeline log={log} follow onEdit={find} onAdd={(start, end) => setAdding({ date: ymd(), start, end })} /></aside>
     </div>
 

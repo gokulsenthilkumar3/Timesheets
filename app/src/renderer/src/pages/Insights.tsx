@@ -51,7 +51,7 @@ export function Insights() {
         <div className="row" style={{ alignItems: 'flex-end', height: 168, gap: 6, flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
           <div className="mute small">{w.avgMin != null ? (w.avgMin / 60).toFixed(1) : ''}</div>
           <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 108, background: 'var(--bar)', borderRadius: 3, minHeight: w.avgMin ? 3 : 0, maxWidth: 34, margin: '2px auto 4px' }} /><span className="mute small">{WD[w.weekday]}</span></div>)}</div></section></div></>}
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 36 }}>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 14 }}>
       <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory.map((x: any) => ({ ...x, color: null }))} /><Bars title="By tool" rows={r.bySource} /></div>
     {r.missingDays.length > 0 && <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h2><span className="mute">{r.missingDays.join(', ')}</span></div>}
   </>)

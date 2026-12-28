@@ -99,7 +99,7 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
 
       {log.shared.map((g: any) => <SharedCard key={g.tasks.map((t: any) => t.id).join('-')} g={g} onSaved={reload} />)}
       {log.clashes > 0 && <div className="banner"><Icon name="alert" /><span><b>Some work overlaps a break</b> (marked “during a break” below). It still counts as worked; adjust the times if that is not what you meant.</span></div>}
-      <div className="split day"><aside className="side" aria-label="Calendar of the day"><DayTimeline log={log} onEdit={id => { const e = entry(id); if (e) setEdit(e) }} onAdd={(start, end) => setAdd({ start, end })} onBreak={i => setBrk({ b: { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })} /></aside><div>
+      <div className="split day"><aside className="side" aria-label="Calendar of the day"><DayTimeline log={log} onEdit={id => { const e = entry(id); if (e) setEdit(e) }} onAdd={(start, end) => setAdd({ start, end })} onBreak={i => setBrk({ b: { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })} /></aside><div className="block">
       <div className="bhead">
         <h2>Step by step</h2>
         <span className="right row">

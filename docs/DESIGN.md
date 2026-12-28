@@ -304,3 +304,13 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Font | Figtree, bundled (OFL) | same on every device; the page may not load anything from outside |
 
 `styles.css` is one file: tokens, shell, timer bar, day, primitives, pages, then window sizes, touch, phone. Text contrast is at least 4.5:1 on every surface in both themes.
+
+## 25. Clear panels (0.6.0, replaces the look in section 24)
+Chosen by the user from three drawn directions (`ui-options.html`): panels as the base, status colours from the board, the day calendar kept.
+| Topic | Decision | Why |
+|---|---|---|
+| Colour | blue = act on this or running now, green = done, amber = waiting for you, red = late or an error only; project colours only as tags and calendar blocks | one meaning per colour |
+| Palette | from the user: #F5F7FA, #FFFFFF, #17243A, #2450C8; green and amber are darker as text (#127340, #8D5508) | #C17A13 on white is about 3.4:1, too weak to read |
+| Controls | every input has an edge; Start and Stop are labelled; nothing needed appears only on hover | the plain look in 0.5.0 hid what could be clicked |
+| Today | four panels (Logged, Present, Not logged with "Log it", To do today), then tasks and entries beside the timeline | |
+| Board | the column's own colour tints its heading and background; cards stay white | colour shows state without tiring |

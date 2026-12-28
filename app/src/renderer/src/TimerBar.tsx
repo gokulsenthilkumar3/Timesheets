@@ -73,7 +73,7 @@ function Composer({ running }: { running: boolean }) {
     <label className="cproj"><Dot color={color} size={8} /><span className="sr">Project</span><input list="dl-bar" value={project} placeholder="Project" onChange={e => setProject(e.target.value)} /></label>
     <datalist id="dl-bar">{lists?.projects?.map((p: any) => <option key={p.id} value={p.name} />)}</datalist>
     <input ref={time} className="ctime" aria-label="Time already spent. Leave empty to start a timer" title="Leave empty to start a timer. Or type 45m, 1h30, 9:30-10:15" placeholder="e.g. 45m" value={spent} onChange={e => { setSpent(e.target.value); setErr('') }} />
-    <button className="btn pri cgo">{spent.trim() ? <><Icon name="plus" /> Log</> : <><Icon name="play" size={13} fill /> {running ? 'Switch' : 'Start'}</>}</button>
+    <button className={'btn cgo' + (running && !title.trim() && !spent.trim() ? '' : ' pri')}>{spent.trim() ? <><Icon name="plus" /> Log</> : <><Icon name="play" size={13} fill /> {running ? 'Switch' : 'Start timer'}</>}</button>
     <button type="button" className="iconbtn" aria-label="Log with all details" title="Log with all details (dates, sessions, outcome, tags)" onClick={() => setFull({ title, project, seconds: (() => { const p = spent ? parseSpent(spent) : null; return p && 'seconds' in p ? p.seconds : 0 })() })}><Icon name="more" /></button></form>
     {err && <div role="alert" className="cerr">{err}</div>}<DictationStatus d={mic} />
     {full && <Modal title="Log time" onClose={() => setFull(null)}><EntryForm initial={full} onDone={() => { setFull(null); done() }} /></Modal>}</>

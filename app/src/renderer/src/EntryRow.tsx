@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { fmtDur } from '../../core/time'
 import { call, clock, openDay } from './hooks'
-import { Dot, Icon, useToast } from './ui'
+import { Icon, Tag, useToast } from './ui'
 
 /**
  * One entry in a list. Semantics: a plain row; the TITLE is the only "open/edit" button (keyboard + screen reader),
@@ -22,12 +22,11 @@ export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e:
   const star = (ev: React.MouseEvent) => { ev.stopPropagation(); call('toggleStar', e.id).then(() => onChanged?.()) }
   return (
     <div className="erow" onClick={() => !trash && onEdit?.(e)}>
-      <span className="edot"><Dot color={e.project_color} size={8} /></span>
       <div style={{ minWidth: 0 }}>
         {trash ? <div className="t">{e.title}</div>
           : <button className="rowtitle" onClick={ev => { ev.stopPropagation(); onEdit?.(e) }}><span className="sr">Edit </span>{e.title}</button>}
         {e.impact && <div className="imp">→ {e.impact}</div>}
-        <div className="facts">{e.project && <span>{e.project}</span>}{e.category && <span>{e.category}</span>}{e.source && <span>{e.source}</span>}{e.external_ref && <span>{e.external_ref}</span>}{e.tags && e.tags.split(',').map((t: string) => <span key={t}>#{t}</span>)}
+        <div className="facts">{e.project && <Tag color={e.project_color}>{e.project}</Tag>}{e.category && <span>{e.category}</span>}{e.source && <span>{e.source}</span>}{e.external_ref && <span>{e.external_ref}</span>}{e.tags && e.tags.split(',').map((t: string) => <span key={t}>#{t}</span>)}
           {bg && <span title="Runs beside your work and adds no hours">background</span>}{!!e.is_achievement && <span className="star"><Icon name="star" size={11} fill /> achievement</span>}</div>
       </div>
       <div className="etime">
