@@ -24,6 +24,9 @@ export function Settings() {
   const [np, setNp] = useState({ project: '', category: '', source: '' })
   const [vs, setVs] = useState<VoiceStatus | null>(null); const [dl, setDl] = useState<{ name: string; pct: number } | null>(null)
   useEffect(() => { window.ts.voice.status().then(setVs); return window.ts.voice.onProgress(p => setDl({ name: p.name, pct: p.pct })) }, [])
+  const [bk, setBk] = useState<{ dir: string; last: string | null } | null>(null)
+  const refreshBk = () => window.ts.backupStatus().then(setBk)
+  useEffect(() => { if (tab === 'data') refreshBk() }, [tab])
   const vErr = (e: any) => toast(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
   const refreshSec = () => window.ts.lockState().then(x => setSec(p => ({ ...p, hasPin: x.hasPin })))
   useEffect(() => { call('getSettings').then(setS); call('listReminders').then(setRem); window.ts.getAutostart().then(setAuto); refreshSec() }, [])
@@ -99,11 +102,12 @@ export function Settings() {
         <input type="number" min={0} value={s.lock_after_min ?? '5'} onChange={e => { setS({ ...s, lock_after_min: e.target.value }); window.ts.setLockAfter(+e.target.value) }} /></label></div>}
 
     {tab === 'data' && <div className="card">
-      <label style={{ maxWidth: 520 }}>Backup folder (blank = Documents\TimesheetsBackups; avoid synced folders)<input value={s.backup_dir ?? ''} onChange={e => put('backup_dir', e.target.value)} /></label>
+      <label style={{ maxWidth: 520 }}>Backup folder (blank = TimesheetsBackups in your user folder; avoid OneDrive and other synced folders)<input value={s.backup_dir ?? ''} onChange={e => put('backup_dir', e.target.value)} onBlur={refreshBk} /></label>
       <div className="row" style={{ marginTop: 12 }}>
-        <button className="btn pri" onClick={async () => toast('Backup saved: ' + await window.ts.backupNow(), { kind: 'ok' })}>Back up now</button>
+        <button className="btn pri" onClick={() => window.ts.backupNow().then(p => { toast('Backup saved: ' + p, { kind: 'ok' }); refreshBk() }).catch(vErr)}>Back up now</button>
+        <button className="btn" onClick={() => window.ts.restoreBackup().then(p => { if (p) { toast('Backup restored. Your previous data was saved as ' + p, { kind: 'ok' }); call('getSettings').then(setS); call('listReminders').then(setRem); refreshSec(); refreshBk() } }).catch(vErr)}>Restore a backup…</button>
         <button className="btn" onClick={async () => toast(`Imported ${await window.ts.importCsv()} rows from the old log.csv`, { kind: 'ok' })}>Import old log.csv</button>
-        <span className="mute small">A backup also runs automatically each day (last 14 kept).</span></div></div>}
+        <span className="mute small">Backs up by itself every hour while the app is open (one file per day, last 14 days kept).{bk && <> Last backup: <b>{bk.last ? new Date(bk.last).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short', hour12: false }) : 'none yet'}</b> in {bk.dir}</>}</span></div></div>}
 
     {tab === 'lists' && <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(280px,100%),1fr))' }}>
       {(['project', 'category', 'source'] as const).map(t => <div className="card" key={t}><b style={{ textTransform: 'capitalize' }}>{t === 'source' ? 'Tracked in' : t + 's'}</b>

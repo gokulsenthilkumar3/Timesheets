@@ -96,7 +96,7 @@ export function checkOut(summary?: string, mood?: number | null, at?: string) {
     const end = at ?? nowIso()
     // stop running timer and open break first
     stopTimerInternal(end)
-    closeBreaks(day.id, end)
+    closeBreaks(day.id, end); run("DELETE FROM setting WHERE key='break_paused'")
     run('UPDATE work_day SET checkout_at=?, summary_note=COALESCE(?,summary_note), mood=COALESCE(?,mood), checkout_edited=? WHERE id=?',
       end, summary ?? null, mood ?? null, at ? 1 : 0, day.id)
     return today()
@@ -109,16 +109,29 @@ export function reopenDay() {
   return today()
 }
 
+/** Get today ready for work: check in, come back after a check-out (the time off becomes a break), and end any open break. */
+function resumeDay(day: Row) {
+  const now = nowIso()
+  if (!day.checkin_at) checkIn()
+  else if (day.checkout_at) {
+    if (now > day.checkout_at) run("INSERT INTO day_break(work_day_id,start_at,end_at,label) VALUES (?,?,?,'Off work')", day.id, day.checkout_at, now)
+    run('UPDATE work_day SET checkout_at=NULL, checkout_edited=0 WHERE id=?', day.id)
+  }
+  closeBreaks(day.id, now); run("DELETE FROM setting WHERE key='break_paused'")
+}
+
 /** Past days that were checked in but never checked out. */
 export function openDays() {
   return all('SELECT local_date, checkin_at FROM work_day WHERE checkin_at IS NOT NULL AND checkout_at IS NULL AND local_date < ? ORDER BY local_date', localDate())
 }
-/** Close a forgotten day at HH:MM (marked as manually edited). Also ends that day's timer/breaks at the same time. */
+/** Close a forgotten day at HH:MM (marked as manually edited). A time up to 05:00 that is before the check-in means the next morning. Also ends that day's timer/breaks at the same time. */
 export function closeDay(date: string, hhmm: string) {
   if (!/^\d{2}:\d{2}(:\d{2})?$/.test(hhmm)) throw new Error('Time must be HH:MM or HH:MM:SS')
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
   if (!d?.checkin_at) throw new Error('That day has no check-in')
   const at = new Date(`${date}T${hhmm}`)
+  if (hhmm <= '05:00' && !Number.isNaN(+at) && at.toISOString() <= d.checkin_at) at.setDate(at.getDate() + 1)
+  if (+at > Date.now()) throw new Error('Check-out cannot be in the future')
   if (Number.isNaN(+at) || at.toISOString() <= d.checkin_at) throw new Error('Check-out must be after check-in')
   const iso = at.toISOString()
   return tx(() => {
@@ -134,15 +147,26 @@ export function setDayType(date: string, dayType: string) {
 }
 
 export function startBreak(label?: string) {
-  const d = ensureDay(localDate())
-  if (!get('SELECT 1 x FROM day_break WHERE work_day_id=? AND end_at IS NULL', d.id))
-    run('INSERT INTO day_break(work_day_id,start_at,label) VALUES (?,?,?)', d.id, nowIso(), typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : null)
-  return today()
+  return tx(() => {
+    const d = ensureDay(localDate())
+    if (!get('SELECT 1 x FROM day_break WHERE work_day_id=? AND end_at IS NULL', d.id)) {
+      // a break must not count as work: pause the timer, and remember the task so ending the break carries on with it
+      const r = get('SELECT entry_id FROM entry_span WHERE end_at IS NULL'); stopTimerInternal()
+      if (r) run("INSERT INTO setting(key,value) VALUES ('break_paused',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", String(r.entry_id))
+      run('INSERT INTO day_break(work_day_id,start_at,label) VALUES (?,?,?)', d.id, nowIso(), typeof label === 'string' && label.trim() ? label.trim().slice(0, 60) : null)
+    }
+    return today()
+  })
 }
 export function endBreak() {
-  const d = ensureDay(localDate())
-  closeBreaks(d.id, nowIso())
-  return today()
+  return tx(() => {
+    const d = ensureDay(localDate()); const wasOnBreak = !!get('SELECT 1 x FROM day_break WHERE work_day_id=? AND end_at IS NULL', d.id)
+    closeBreaks(d.id, nowIso())
+    const paused = Number(get("SELECT value FROM setting WHERE key='break_paused'")?.value ?? 0)
+    run("DELETE FROM setting WHERE key='break_paused'")
+    if (wasOnBreak && !d.checkout_at && paused && get('SELECT 1 x FROM entry WHERE id=? AND local_date=? AND deleted_at IS NULL', paused, d.local_date)) return continueEntry(paused)
+    return today()
+  })
 }
 
 /** Attach each entry's sessions, and (for a task that continues on other days) the total over all its days. */
@@ -328,8 +352,7 @@ function stopTimerInternal(at = nowIso()) {
 export function startTimer(i: Omit<EntryInput, 'minutes' | 'seconds' | 'start_at' | 'end_at' | 'sessions'>) {
   return tx(() => {
     stopTimerInternal()
-    const day = ensureDay(localDate())
-    if (!day.checkin_at) checkIn()
+    resumeDay(ensureDay(localDate()))
     saveEntry({ ...i, sessions: [{ start_at: nowIso(), end_at: null }] })
     return today()
   })
@@ -342,7 +365,7 @@ export function continueEntry(id: number) {
     const e = get('SELECT * FROM entry WHERE id=? AND deleted_at IS NULL', id); if (!e) throw new Error('Entry not found')
     stopTimerInternal()
     const date = localDate(); const day = ensureDay(date)
-    if (!day.checkin_at) checkIn()
+    resumeDay(day)
     const sid = e.series_id ?? e.id
     let target = e.local_date === date ? e : get('SELECT * FROM entry WHERE series_id=? AND local_date=? AND deleted_at IS NULL', sid, date)
     if (!target) {
@@ -551,7 +574,7 @@ export function insights(from: string, to: string) {
   }
   const exact = counted.filter(d => !d.estimated)
   const sum = (xs: Row[], k: string) => xs.reduce((s, d) => s + d[k], 0)
-  const totalPresent = sum(counted, 'present'), totalLogged = sum(counted, 'logged')
+  const totalPresent = sum(counted, 'present'), totalLogged = Number(get('SELECT SUM(minutes) m FROM entry WHERE deleted_at IS NULL AND local_date BETWEEN ? AND ?', from, to)?.m ?? 0)   // every entry, so it matches the project/category tables
   const by = (join: string, color: string) => all(`SELECT COALESCE(x.name,'(none)') name, ${color} color, SUM(e.minutes) minutes, COUNT(*) n
       FROM entry e ${join} WHERE e.deleted_at IS NULL AND e.local_date BETWEEN ? AND ? GROUP BY x.id ORDER BY minutes DESC`, from, to)
   const wk = new Map<number, number[]>()
@@ -646,7 +669,7 @@ export function reportMarkdown(from: string, to: string): string {
   const ins = insights(from, to); const h = (m: number | null) => m == null ? '-' : (m / 60).toFixed(1) + ' h'
   const L: string[] = [`# Work summary ${from} to ${to}`, '',
     `- Days counted: **${ins.daysCounted}**${ins.estimatedDays ? ` (${ins.estimatedDays} estimated from logged time, no check-out)` : ''}`, `- Average present: **${h(ins.avgPresentPerDayMin)}/day**, **${h(ins.avgPresentPerWeekMin)}/week**`,
-    `- Total logged: ${h(ins.totalLoggedMin)} of ${h(ins.totalPresentMin)} present (coverage ${ins.coverage == null ? '-' : Math.round(ins.coverage * 100) + '%'})`, '']
+    `- Total logged: **${h(ins.totalLoggedMin)}**`, `- Total present: ${h(ins.totalPresentMin)} (${ins.coverage == null ? '-' : Math.round(ins.coverage * 100) + '%'} of checked-out days logged)`, '']
   for (const [t, rows] of [['By project', ins.byProject], ['By category', ins.byCategory], ['By source', ins.bySource]] as const) {
     L.push(`## ${t}`, '', '| Name | Hours | Entries |', '|---|---|---|', ...rows.map(r => `| ${r.name} | ${(r.minutes / 60).toFixed(1)} | ${r.n} |`), '')
   }

@@ -18,12 +18,12 @@ cd app
 npm install
 npm run dev        # run with hot reload
 npm run build && npm start   # run the built app
-npm test           # 34 unit/integration tests
+npm test           # unit/integration tests
 ```
-- Check in / out, breaks, timer, quick-add (Ctrl+Alt+L), reminders (toast notifications), insights, achievements, weekly review, Markdown/CSV export, backups (Documents\TimesheetsBackups, last 14 kept).
+- Check in / out, breaks, timer, quick-add (Ctrl+Alt+L), reminders (toast notifications), insights, achievements, weekly review, Markdown/CSV export, hourly backups with restore (`TimesheetsBackups` in your user folder, not OneDrive; last 14 days kept).
 - Closing the window hides it to the tray so reminders keep working; quit from the tray menu.
 - Import your old `log.csv` from Reports -> "Import old log.csv".
-- Build the installer with `npm run dist` (output `app/dist/Timesheets Setup 0.1.0.exe`); `npm run pack` gives an unpacked folder. "Start with Windows" in Settings only makes sense from the installed app, not `npm run dev`.
+- Build the installer with `npm run dist` (output `app/dist/Timesheets Setup 0.1.1.exe`); `npm run pack` gives an unpacked folder. "Start with Windows" in Settings only makes sense from the installed app, not `npm run dev`.
 - Design/decisions: `docs/DESIGN.md`. Schema: `docs/schema.sql` (the app loads it directly).
 - **Sessions, to the second, in 24-hour time.** Log a task with Start and End (any two of Start / End / Duration give the third; quick presets 15m-2h) or a duration like `1h 1m 1s`, `45m 30s`, `1:01:01`. One task can have several start/end sessions, on different days: open it, "Add session", pick the date. Each day counts only its own sessions; the entry shows the total over all days. "Continue" (play button) starts a new session today on an earlier task.
 - **Day log** (calendar icon, or click a date in Week / Entries): any date hour by hour, to the second: check-in, each work session, breaks (Lunch...), unlogged gaps (one click to log them or mark them as a break), check-out, and a 24-hour strip. Overlapping sessions are flagged.

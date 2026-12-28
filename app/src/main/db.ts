@@ -6,6 +6,7 @@ import schema from '../../../docs/schema.sql?raw'
 import schemaV2 from '../../../docs/schema-v2.sql?raw'
 
 let db: DatabaseSync | null = null
+export const SCHEMA_VERSION = 2
 
 export function dbPath(): string {
   const dir = app.getPath('userData')
@@ -18,6 +19,7 @@ export function openDb(file: string = dbPath()): DatabaseSync {
   const d = new DatabaseSync(file)
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   const ver = () => (d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
+  if (ver() > SCHEMA_VERSION) { d.close(); throw new Error('This data was saved by a newer version of Timesheets. Please update the app.') }
   if (ver() === 0) d.exec(schema)                      // v1 baseline
   if (ver() < 2) {                                     // v2: sessions, series, break labels
     // Existing data: keep a safety copy of the v1 file first (checkpoint so the copy holds everything).
@@ -33,6 +35,8 @@ export function openDb(file: string = dbPath()): DatabaseSync {
   db = d
   return d
 }
+
+export function closeDb() { db?.close(); db = null }
 
 export function getDb(): DatabaseSync {
   if (!db) throw new Error('DB not open')

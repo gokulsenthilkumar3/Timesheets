@@ -56,7 +56,7 @@ export function Today() {
         <button className="btn ghost" onClick={() => openDay(ymd())} title="Today hour by hour, to the second"><Icon name="calendar" /> Day log</button>
         {!inn && <button className="btn ok" onClick={() => act('checkIn', 'Checked in', plan || undefined)}><Icon name="play" /> Check in</button>}
         {inn && !out && <>
-          <button className="btn" onClick={() => act(t.onBreak ? 'endBreak' : 'startBreak', t.onBreak ? 'Break ended' : 'Break started')}><Icon name="coffee" /> {t.onBreak ? 'End break' : 'Break'}</button>
+          <button className="btn" onClick={() => act(t.onBreak ? 'endBreak' : 'startBreak', t.onBreak ? 'Break ended' : t.running ? 'Break started, timer paused' : 'Break started')}><Icon name="coffee" /> {t.onBreak ? 'End break' : 'Break'}</button>
           <button className="btn pri" onClick={() => cmd('checkout')}><Icon name="check" /> Check out</button></>}
         {out && <button className="btn" onClick={() => act('reopenDay', 'Day reopened')}><Icon name="undo" /> Reopen day</button>}
       </div>

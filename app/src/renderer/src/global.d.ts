@@ -8,6 +8,8 @@ declare global {
       importCsv: () => Promise<number>
       testNotification: () => Promise<{ ok: boolean; error?: string }>
       backupNow: () => Promise<string>
+      backupStatus: () => Promise<{ dir: string; last: string | null }>
+      restoreBackup: () => Promise<string | null>
       closeQuick: () => Promise<void>
       setAutostart: (on: boolean) => Promise<boolean>
       getAutostart: () => Promise<boolean>

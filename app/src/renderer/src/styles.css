@@ -136,3 +136,4 @@ label{min-width:0}label>input,label>select,label>textarea{max-width:100%}
 .dgap>.mute{font-style:italic}.dbrk{background:color-mix(in srgb,var(--panel2) 70%,transparent)}
 .acts2{display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 @media (max-width:700px){.dlog>li{grid-template-columns:1fr auto}.dlog>li>.dd{text-align:left}.dlog>li>:nth-child(3){grid-column:1/-1}.acts2{grid-column:1/-1;justify-content:flex-start}}
+.toast{max-width:min(460px,calc(100vw - 32px));overflow-wrap:anywhere}

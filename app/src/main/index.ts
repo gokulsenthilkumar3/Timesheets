@@ -1,8 +1,9 @@
 import { isReadCall } from './channels'
 import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell, session } from 'electron'
 import { join } from 'node:path'
-import { writeFileSync, readFileSync, copyFileSync, mkdirSync, readdirSync, unlinkSync, existsSync } from 'node:fs'
-import { openDb, dbPath, getDb } from './db'
+import { writeFileSync, readFileSync } from 'node:fs'
+import { openDb, dbPath } from './db'
+import { backupTo, checkBackup, lastBackup, restoreFrom } from './backup'
 import * as api from './api'
 import { tick } from './scheduler'
 import * as lock from './lock'
@@ -101,16 +102,15 @@ const RUNNING_DOT = (() => {   // 16x16 green dot (BGRA) for the taskbar overlay
   return nativeImage.createFromBitmap(b, { width: n, height: n })
 })()
 
-function backup(): string {
-  const dir = api.getSettings().backup_dir || join(app.getPath('documents'), 'TimesheetsBackups')
-  mkdirSync(dir, { recursive: true })
-  const stamp = new Date().toISOString().slice(0, 10)
-  const out = join(dir, `timesheets-${stamp}.db`)
-  if (existsSync(out)) unlinkSync(out)
-  getDb().exec(`VACUUM INTO '${out.replace(/'/g, "''")}'`) // consistent snapshot, safe while app is open
-  const old = readdirSync(dir).filter(f => /^timesheets-\d{4}-\d\d-\d\d\.db$/.test(f)).sort().slice(0, -14)
-  old.forEach(f => unlinkSync(join(dir, f)))
-  return out
+/** Not in Documents: Windows often syncs that folder to OneDrive, and this log is meant to stay on this PC. */
+const backupDir = () => api.getSettings().backup_dir?.trim() || join(app.getPath('home'), 'TimesheetsBackups')
+let backupWarned = false
+function autoBackup() {
+  try { backupTo(backupDir()); backupWarned = false } catch (e) {
+    console.error('backup', e)
+    if (!backupWarned && Notification.isSupported()) new Notification({ title: 'Timesheets backup failed', body: 'Check the backup folder in Settings, Data & backup.' }).show()
+    backupWarned = true
+  }
 }
 
 function registerIpc() {
@@ -140,7 +140,18 @@ function registerIpc() {
   ipcMain.handle('lock:set', (_e, n: string, cur?: string) => { if (lock.isLocked()) return { ok: false, error: 'Locked' }; return lock.setPin(String(n ?? ''), cur) })
   ipcMain.handle('lock:remove', (_e, cur: string) => { if (lock.isLocked()) return { ok: false, error: 'Locked' }; return lock.removePin(String(cur ?? '')) })
   ipcMain.handle('lock:setAfter', (_e, min: number) => { if (lock.isLocked()) return false; api.setSetting('lock_after_min', String(Math.max(0, Math.round(+min || 0)))); return true })
-  ipcMain.handle('backup:now', guard(() => backup()))
+  ipcMain.handle('backup:now', guard(() => backupTo(backupDir())))
+  ipcMain.handle('backup:status', guard(() => ({ dir: backupDir(), last: lastBackup(backupDir()) })))
+  ipcMain.handle('backup:restore', guard(async () => {
+    const r = await dialog.showOpenDialog({ title: 'Choose a backup', defaultPath: backupDir(), filters: [{ name: 'Timesheets backup', extensions: ['db'] }], properties: ['openFile'] })
+    if (r.canceled) return null
+    checkBackup(r.filePaths[0])
+    const ok = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Restore'], defaultId: 0, cancelId: 0, message: 'Replace everything in Timesheets with this backup?', detail: `${r.filePaths[0]}\n\nYour current data is saved in the backup folder first.` })
+    if (ok.response !== 1 || lock.isLocked()) return null
+    const safety = restoreFrom(r.filePaths[0], dbPath(), backupDir())
+    lock.initLock(); applyHotkeys(); broadcast('lock-changed', lock.isLocked()); broadcast('changed'); ipcMain.emit('tray:refresh')
+    return safety
+  }))
   ipcMain.handle('notify:test', guard(() => new Promise(res => {
     // Resolves with whether Windows accepted the toast. Fails when the app has no Start-menu shortcut/AppUserModelID (e.g. unpacked dev copy).
     let done = false; const fin = (r: { ok: boolean; error?: string }) => { if (!done) { done = true; res(r) } }
@@ -182,7 +193,8 @@ app.whenReady().then(() => {
   showMain()
   applyHotkeys()
   const run = () => { try { tick(rule => showMain(rule.kind === 'checkin' || rule.kind === 'checkout' ? 'today' : rule.kind === 'weekly_review' ? 'reviews' : 'today'), due => broadcast('reminder-fired', due.map(r => ({ id: r.id, kind: r.kind, label: r.label })))) } catch (e) { console.error('tick', e) } }
-  try { api.purgeTrash(30) } catch (e) { console.error('purge', e) }   // trash keeps deleted entries 30 days
+  const purge = () => { try { api.purgeTrash(30) } catch (e) { console.error('purge', e) } }   // trash keeps deleted entries 30 days
+  purge(); setInterval(purge, 24 * 3600_000)
   setInterval(run, 30_000); setTimeout(run, 3_000)
   // away detection: when the user returns after a long idle/lock/sleep, bring the app forward and ask what to do with that time
   initIdle(seconds => {
@@ -190,8 +202,8 @@ app.whenReady().then(() => {
     if (Notification.isSupported()) { const n = new Notification({ title: 'Welcome back', body: `You were away for ${fmtDur(seconds)}. Choose what to do with that time.` }); n.on('click', () => showMain()); n.show() }
   })
   powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
-  // daily automatic backup, shortly after start
-  setTimeout(() => { try { backup() } catch (e) { console.error('backup', e) } }, 20_000)
+  // automatic backup: shortly after start, then hourly, because the app can stay in the tray for weeks (one file per day)
+  setTimeout(autoBackup, 20_000); setInterval(autoBackup, 3600_000)
 })
 app.on('before-quit', () => { quitting = true })
 app.on('will-quit', () => globalShortcut.unregisterAll())

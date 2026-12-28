@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('ts', {
   importCsv: () => ipcRenderer.invoke('import:csv'),
   testNotification: () => ipcRenderer.invoke('notify:test'),
   backupNow: () => ipcRenderer.invoke('backup:now'),
+  backupStatus: () => ipcRenderer.invoke('backup:status'),
+  restoreBackup: () => ipcRenderer.invoke('backup:restore'),
   closeQuick: () => ipcRenderer.invoke('quick:close'),
   setAutostart: (on: boolean) => ipcRenderer.invoke('autostart:set', on),
   getAutostart: () => ipcRenderer.invoke('autostart:get'),

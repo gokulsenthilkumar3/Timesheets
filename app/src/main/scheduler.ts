@@ -8,8 +8,9 @@ const d = (s?: string | null) => (s ? new Date(s) : null)
 
 function buildState(now: Date): DayState {
   const t = api.today()
+  // an entry with only a duration has no end time: the moment it was logged counts, or the nudge fires right after logging
   const lastEntry = getDb().prepare(
-    `SELECT MAX(end_at) m FROM entry WHERE local_date=? AND deleted_at IS NULL`).get(localDate(now)) as { m: string | null }
+    `SELECT MAX(COALESCE(end_at, CASE WHEN start_at IS NULL THEN created_at END)) m FROM entry WHERE local_date=? AND deleted_at IS NULL`).get(localDate(now)) as { m: string | null }
   const fired = getDb().prepare('SELECT reminder_id id, MAX(fired_at) at FROM reminder_fire GROUP BY reminder_id').all() as { id: number; at: string }[]
   return {
     now, dayType: t.day?.day_type ?? 'work', checkedIn: !!t.day?.checkin_at, checkedOut: !!t.day?.checkout_at,
