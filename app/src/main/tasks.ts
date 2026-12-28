@@ -1,5 +1,5 @@
 import { peopleNames } from './library'
-import { getDb, tx } from './db'
+import { tx } from './db'
 import { all, get, lookupId, nowIso, Row, run, putTags } from './rows'
 import { continueEntry, isRealDate, startTimer, stopEntry, today } from './api'
 import { atLocal, localDate, secondsBetween } from '../core/time'

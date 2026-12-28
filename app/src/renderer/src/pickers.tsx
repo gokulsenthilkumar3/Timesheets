@@ -34,7 +34,7 @@ const shortDate = (s: string, year: boolean) => D(s).toLocaleDateString([], { da
 
 function Month({ start, from, to, onPick, min, max, dots }: { start: string; from?: string; to?: string; onPick: (d: string) => void; min?: string; max?: string; dots?: boolean }) {
   const [cur, setCur] = useState(start); const [jump, setJump] = useState(false); const grid = useRef<HTMLDivElement>(null); const today = ymd(), month = cur.slice(0, 7)
-  const first = weekStart(month + '-01'), days = Array.from({ length: 42 }, (_, i) => addDays(first, i)).filter((d, i, a) => i < 35 || a[35].slice(0, 7) === month)
+  const first = weekStart(month + '-01'), days = Array.from({ length: 42 }, (_, i) => addDays(first, i)).filter((_, i, a) => i < 35 || a[35].slice(0, 7) === month)
   const [logged] = useData<Record<string, number>>('listLoggedDays', dots ? first : '', dots ? addDays(first, 41) : '')
   const moved = useRef(true); useEffect(() => { if (moved.current && !jump) grid.current?.querySelector<HTMLElement>(`[data-d="${cur}"]`)?.focus({ preventScroll: true }) }, [cur, jump])
   const go = (d: string, focus = true) => { moved.current = focus; setCur(d) }; const off = (d: string) => (!!min && d < min) || (!!max && d > max)

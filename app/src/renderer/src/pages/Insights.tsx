@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { addDays } from '../../../core/tasks'
 import { weekStart } from '../../../core/time'
 import { Column, Columns, HeatMap, Legend, Share } from '../charts'
-import { cmd, fmtDate, hm, hms, openDay, pct, useData, ymd } from '../hooks'
+import { cmd, fmtDate, hm, hms, openDay, pct, useData } from '../hooks'
 import { period, Range, RangeInput } from '../pickers'
 import { Dot, Empty, Icon } from '../ui'
 

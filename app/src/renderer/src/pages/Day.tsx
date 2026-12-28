@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { fmtDur, parseClock, atLocal, fmtClockSec } from '../../../core/time'
+import { fmtDur, parseClock, fmtClockSec } from '../../../core/time'
 import { BreakModal, PlanModal, TimeGrid } from '../TimeGrid'
 import { DateInput } from '../pickers'
 import { LoadBanner } from './Today'

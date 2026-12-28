@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { fmtDur } from '../../core/time'
-import { call, useData, reportError, WEB } from './hooks'
-import { Dot, Icon, useToast } from './ui'
+import { call, useData } from './hooks'
+import { Dot, Icon } from './ui'
 
 /** The small window behind the global shortcut: type to find a task, Enter to switch; unknown text starts a new task. */
 export function Switcher({ embedded = false }: { embedded?: boolean }) {

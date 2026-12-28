@@ -30,7 +30,6 @@ export function EntryForm({ initial, onDone, allowTimer = true, focusSignal, aut
   const [lists] = useData<any>('lists')
   const last = JSON.parse(localStorage.getItem(LAST) ?? '{}')
   const edit = !!initial?.id
-  const running = !!initial?.running_since
   const [f, setF] = useState({
     title: initial?.title ?? '', dur: durToInput(initial?.seconds ?? Math.round((initial?.minutes ?? 0) * 60)), details: initial?.details ?? '', impact: initial?.impact ?? '',
     project: initial?.project ?? last.project ?? '', category: initial?.category ?? last.category ?? '', source: initial?.source ?? last.source ?? '',

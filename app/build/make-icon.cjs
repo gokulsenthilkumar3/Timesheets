@@ -11,7 +11,7 @@ app.whenReady().then(async () => {
   const pngs = []; for (const n of SIZES) pngs.push(await draw(n))
   fs.mkdirSync('resources', { recursive: true })
   fs.writeFileSync('resources/icon.png', pngs[SIZES.indexOf(256)])
-  for (const [f, n] of [['logo-192.png', 192], ['logo-512.png', 512], ['icon.png', 192]]) fs.writeFileSync('src/web/public/' + f, await draw(n))      // icon.png: old bookmarks
+  for (const [f, n] of [['logo-192.png', 192], ['logo-512.png', 512]]) fs.writeFileSync('src/web/public/' + f, await draw(n))
   fs.writeFileSync('src/web/public/logo.svg', svg)
   // ICO container with PNG-compressed images
   const head = Buffer.alloc(6); head.writeUInt16LE(1, 2); head.writeUInt16LE(SIZES.length, 4)

@@ -306,7 +306,7 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 `styles.css` is one file: tokens, shell, timer bar, day, primitives, pages, then window sizes, touch, phone. Text contrast is at least 4.5:1 on every surface in both themes.
 
 ## 25. Clear panels (0.6.0, replaces the look in section 24)
-Chosen by the user from three drawn directions (`ui-options.html`): panels as the base, status colours from the board, the day calendar kept.
+Chosen by the user from three drawn directions: panels as the base, status colours from the board, the day calendar kept.
 | Topic | Decision | Why |
 |---|---|---|
 | Colour | blue = act on this or running now, green = done, amber = waiting for you, red = late or an error only; project colours only as tags and calendar blocks | one meaning per colour |

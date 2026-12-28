@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 vi.mock('electron', () => ({ app: { getPath: () => '.' } }))
 import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, existsSync, readFileSync } from 'node:fs'
+import { mkdtempSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDb, getDb } from './main/db'

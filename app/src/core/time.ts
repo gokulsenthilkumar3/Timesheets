@@ -18,7 +18,7 @@ export function weekStart(date: string): string {
   return localDate(dt)
 }
 
-export function minutesBetween(startIso: string, endIso: string): number {
+function minutesBetween(startIso: string, endIso: string): number {
   return Math.max(0, Math.round((Date.parse(endIso) - Date.parse(startIso)) / 60000))
 }
 
@@ -76,8 +76,6 @@ export function parseDurationSec(input: string): number {
   }
   return Math.round(total)
 }
-/** Same, in whole minutes (kept for older callers). */
-export function parseDuration(s: string): number { const x = parseDurationSec(s); return Number.isNaN(x) ? NaN : Math.round(x / 60) }
 
 /** Flexible 24-hour clock input: "14", "1430", "14:30", "14:30:15", "2:30pm", "9.5"? no. Returns seconds since midnight, or null. */
 export function parseClock(input: string): number | null {

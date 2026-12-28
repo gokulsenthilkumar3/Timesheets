@@ -23,10 +23,8 @@ describe('time', () => {
   it('fmtHM', () => expect(fmtHM(125)).toBe('2h 05m'))
 })
 
-import { parseDuration, isoWeekId } from './time'
-describe('parseDuration', () => {
-  it.each([['90', 90], ['1.5h', 90], ['1h30', 90], ['1h 30m', 90], ['45m', 45], ['1:30', 90], ['2h', 120]])('%s', (i, o) => expect(parseDuration(i as string)).toBe(o))
-  it('invalid', () => { expect(parseDuration('abc')).toBeNaN(); expect(parseDuration('')).toBeNaN() })
+import { isoWeekId } from './time'
+describe('isoWeekId', () => {
   it('iso week', () => { expect(isoWeekId('2026-12-22')).toBe('2026-W52'); expect(isoWeekId('2026-01-01')).toBe('2026-W01') })
 })
 
@@ -34,10 +32,9 @@ import { parseDurationSec, parseClock, fmtClockSec, fmtDur, durToInput, splitAtM
 describe('seconds-aware durations', () => {
   it('parses every shape the user types', () => {
     const c: Array<[string, number]> = [['90', 5400], ['1.5h', 5400], ['1h30', 5400], ['1h 30m', 5400], ['45m', 2700], ['30s', 30], ['1h 1m 1s', 3661],
-      ['1 hour 5 minutes 10 seconds', 3910], ['1:30', 5400], ['1:01:01', 3661], ['2h', 7200], ['1m30', 90], ['half', NaN] as any, ['', NaN] as any, ['1h 1h', NaN] as any, ['5x', NaN] as any]
+      ['1 hour 5 minutes 10 seconds', 3910], ['1:30', 5400], ['1:01:01', 3661], ['2h', 7200], ['1m30', 90], ['half', NaN] as any, ['', NaN] as any, ['1h 1h', NaN] as any, ['5x', NaN] as any, ['abc', NaN] as any]
     for (const [i, o] of c) expect(parseDurationSec(i), i).toBe(o)
   })
-  it('old minute API still works', () => { expect(parseDuration('1h30')).toBe(90); expect(parseDuration('1:30')).toBe(90); expect(parseDuration('bad')).toBeNaN() })
   it('round-trips and formats', () => {
     expect(fmtDur(3661)).toBe('1h 01m 01s'); expect(fmtDur(2700)).toBe('45m'); expect(fmtDur(2730)).toBe('45m 30s'); expect(fmtDur(45)).toBe('45s'); expect(fmtDur(3600)).toBe('1h 00m')
     for (const n of [1, 59, 60, 61, 3599, 3600, 3661, 86399]) expect(parseDurationSec(durToInput(n)), String(n)).toBe(n)

@@ -21,7 +21,7 @@ import { Icon, Modal, useToast } from './ui'
 import { Logo } from './icons'
 import { call, cmd, useData, ymd, WEB } from './hooks'
 import { SyncLine } from './SyncSettings'
-import { getThemePref, setThemePref, resolvedTheme } from './theme'
+import { setThemePref, resolvedTheme } from './theme'
 
 const PAGES = [
   ['today', 'Today', 'home', Today], ['tasks', 'Tasks', 'tasks', Tasks], ['day', 'Day', 'day', Today], ['week', 'Week', 'table', Week], ['entries', 'All entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
