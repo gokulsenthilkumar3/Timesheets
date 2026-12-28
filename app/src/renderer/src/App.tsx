@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Today } from './pages/Today'
+import { Tasks } from './pages/Tasks'
 import { Week } from './pages/Week'
 import { Entries } from './pages/Entries'
 import { Insights } from './pages/Insights'
@@ -20,7 +21,7 @@ import { getThemePref, setThemePref, resolvedTheme } from './theme'
 import icon from '../../../resources/icon.png'
 
 const PAGES = [
-  ['today', 'Today', 'home', Today], ['day', 'Day log', 'calendar', Today], ['week', 'Week', 'grid', Week], ['entries', 'Entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
+  ['today', 'Today', 'home', Today], ['tasks', 'Tasks', 'check', Tasks], ['day', 'Day log', 'calendar', Today], ['week', 'Week', 'grid', Week], ['entries', 'Entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
   ['achievements', 'Achievements', 'trophy', Achievements], ['reviews', 'Reviews', 'book', Reviews], ['reports', 'Reports', 'file', Reports], ['settings', 'Settings', 'cog', Settings]
 ] as const
 type Key = (typeof PAGES)[number][0]
@@ -44,7 +45,7 @@ export function App() {
   useEffect(() => { call<Record<string, string>>('getSettings').then(s => !s.onboarded && setOnboard(true)) }, [])
   useEffect(() => { const h = () => setTheme(x => x + 1); window.addEventListener('ts-theme', h); return () => window.removeEventListener('ts-theme', h) }, [])
   useEffect(() => {
-    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d.name === 'checkout') setCheckout(true); else if (d.name === 'openday') { setDayDate(d.detail || ymd()); setPage('day') } }
+    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d.name === 'checkout') setCheckout(true); else if (d.name === 'openday') { setDayDate(d.detail || ymd()); setPage('day') } else if (d.name === 'goto' && PAGES.some(x => x[0] === d.detail)) setPage(d.detail) }
     window.addEventListener('ts-cmd', h); return () => window.removeEventListener('ts-cmd', h)
   }, [])
   useEffect(() => {
@@ -52,6 +53,7 @@ export function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPal(p => !p); return }
       if (typing(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
       if (e.key === 'n') { e.preventDefault(); go('today', 'ts-focus-quicklog') }
+      else if (e.key === 't') { e.preventDefault(); go('tasks', 'ts-focus-task') }
       else if (e.key === '?') { e.preventDefault(); setHelp(true) }
       else if (e.key === '/') { e.preventDefault(); go('entries', 'ts-focus-search') }
     }
@@ -62,6 +64,7 @@ export function App() {
     ...PAGES.map(([k, label, ic]) => ({ id: 'go-' + k, label: `Go to ${label}`, icon: ic, run: () => setPage(k) })),
     { id: 'daylog', label: 'Open the day log (hour by hour)', icon: 'calendar', run: () => { setDayDate(ymd()); setPage('day') } },
     { id: 'new', label: 'New entry', icon: 'plus', hint: 'N', run: () => go('today', 'ts-focus-quicklog') },
+    { id: 'task', label: 'New task', icon: 'check', hint: 'T', run: () => go('tasks', 'ts-focus-task') },
     { id: 'dictate', label: 'Dictate an entry (voice)', icon: 'mic', hint: 'Ctrl M', run: () => go('today', 'ts-dictate'), desktop: true },
     { id: 'toggle', label: 'Start / stop timer (continues the last task)', icon: 'play', hint: WEB ? undefined : 'Ctrl Alt T', run: () => call('toggleTimer').then((r: any) => toast(r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet', { kind: 'ok' })) },
     { id: 'switch', label: 'Switch task…', icon: 'play', hint: WEB ? undefined : 'Ctrl Alt S', run: () => window.ts.openSwitch() },
@@ -92,7 +95,7 @@ export function App() {
         </div>
       </nav>
       {more && <div className="scrim" onClick={() => setMore(false)} />}
-      <main id="main" tabIndex={-1}><div className="page">{WEB && <ZoneWarning />}{page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main>
+      <main id="main" tabIndex={-1}><div className={'page' + (page === 'tasks' ? ' wide' : '')}>{WEB && <ZoneWarning />}{page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main>
       {help && <Help onClose={() => setHelp(false)} />}
       {pal && <Palette commands={commands} onClose={() => setPal(false)} />}
       {checkout && <CheckOutModal onClose={() => setCheckout(false)} />}

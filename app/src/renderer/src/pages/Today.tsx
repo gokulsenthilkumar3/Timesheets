@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
 import { QuickSwitch } from '../Switcher'
+import { TodayTasks } from './Tasks'
 import { fmtDur } from '../../../core/time'
 import { call, useData, hm, pct, clock, clockS, cmd, fmtDate, ymd, openDay } from '../hooks'
 import { Dot, Empty, Icon, Modal, TimeInput, useToast } from '../ui'
@@ -90,6 +91,8 @@ export function Today() {
     {t.background.map((b: any) => <div className="card row" key={b.id}>
       <Icon name="layers" /><span><b>{b.title}</b> <span className="mute">in the background since {clock(b.start_at)} · {fmtDur((Date.now() - Date.parse(b.start_at)) / 1000)} · adds no hours</span></span>
       <button className="btn right" onClick={() => act('stopEntry', 'Background task stopped', b.id)}><Icon name="stop" /> Stop</button></div>)}
+
+    <TodayTasks />
 
     <QuickSwitch />
 

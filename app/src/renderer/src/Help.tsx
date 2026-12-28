@@ -2,7 +2,7 @@ import { Icon, Modal } from './ui'
 import { WEB } from './hooks'
 
 const KEYS: [string[], string][] = [
-  [['Ctrl', 'K'], 'Command palette: every action and page'], [['N'], 'New entry (focus the quick-log bar)'], [['/'], 'Search entries'], [['?'], 'This help'],
+  [['Ctrl', 'K'], 'Command palette: every action and page'], [['N'], 'New entry (focus the quick-log bar)'], [['T'], 'New task'], [['/'], 'Search entries'], [['?'], 'This help'],
   [['Enter'], 'Log the entry in the form'], [['Shift', 'Enter'], 'Start a timer instead'], [['Ctrl', 'M'], 'Dictate with your voice (in a title or details field)'], [['Esc'], 'Close a dialog / cancel a recording'],
   [['Ctrl', 'Alt', 'L'], 'Quick add from anywhere (changeable in Settings)'], [['Ctrl', 'Alt', 'T'], 'Start / stop the timer from anywhere (continues your last task)'],
   [['Ctrl', 'Alt', 'S'], 'Switch task from anywhere: type to search, Enter to switch, Ctrl + 1 to 9 to pick'],
@@ -20,6 +20,8 @@ export function Help({ onClose }: { onClose: () => void }) {
       <li>Log with a <b>duration</b> (<code>30m</code>, <code>1h 1m 1s</code>), or a <b>start and end</b> (any two of start / end / duration give the third). Times are 24-hour.</li>
       <li>A task can have several <b>sessions</b>, even on different days: open it and <b>Add session</b>, or press ▶ on it to continue it now.</li>
       <li><b>Several tasks:</b> one timer runs at a time; switch with one click on Today{WEB ? '' : ', from the tray, or with the shortcut'}. Pin the tasks you return to often.</li>
+      <li><b>Tasks</b> are what you plan; entries are time you worked. Press ▶ on a task and the time lands in your timesheet with its project and tags. <b>Personal</b> tasks never count as work.</li>
+      <li><b>Assigned to me / Created by me / Shared with me</b> follow the names in “Who does it?” and “Who asked for it?”. The names are your own notes: nobody else sees your tasks.</li>
       <li><b>Shared time:</b> when two tasks overlap, the time is split between them so your total stays right. Change the split in the Day log.</li>
       <li><b>Background:</b> tick it for a build, a long test run or an AI agent. It runs beside your timer and adds no hours.</li>
       <li>The <b>Day log</b> shows any date hour by hour: work, breaks, unlogged gaps. Click a date in Week or Entries to open it.</li>

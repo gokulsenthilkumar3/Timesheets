@@ -24,5 +24,10 @@ export function collectDue(now = new Date()): Rule[] {
   const due = dueReminders(api.listReminders() as unknown as Rule[], buildState(now))
   const ins = getDb().prepare('INSERT INTO reminder_fire(reminder_id,fired_at,outcome) VALUES (?,?,?)')
   for (const r of due) ins.run(r.id, now.toISOString(), 'ignored')
+  // tasks with a due time: a negative id tells them apart from the rules
+  for (const t of getDb().prepare('SELECT id, title FROM task WHERE remind_at<=? AND completed_at IS NULL AND deleted_at IS NULL').all(now.toISOString()) as { id: number; title: string }[]) {
+    getDb().prepare('UPDATE task SET remind_at=NULL WHERE id=?').run(t.id)
+    due.push({ id: -t.id, kind: 'custom', label: `Task due: ${t.title}`, time_local: null, interval_min: null, weekdays: '', is_enabled: 1, snooze_min: 10 })
+  }
   return due
 }

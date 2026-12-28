@@ -7,7 +7,7 @@ import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; seconds?: number; series_days?: number; running_since?: string | null; presetSession?: { date: string; start: string; end: string }; details?: string | null; impact?: string | null; project?: string | null
   category?: string | null; source?: string | null; external_ref?: string | null; is_achievement?: number | boolean; is_background?: number | boolean; local_date?: string
-  tags?: string | null; start_at?: string | null; end_at?: string | null }
+  task_id?: number | null; tags?: string | null; start_at?: string | null; end_at?: string | null }
 
 const LAST = 'ts.last'
 const PRESETS = ['15m', '30m', '45m', '1h', '1h30m', '2h']
@@ -105,7 +105,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   }
   function payload(secs: number, sess: { start_at: string; end_at: string | null }[]) {
     return { id: initial?.id, title: f.title, seconds: secs, sessions: sess.length ? sess : edit ? [] : undefined, details: f.details || null, impact: f.impact || null,
-      project: f.project || null, category: f.category || null, source: f.source || null, external_ref: f.ref || null, is_achievement: f.star, is_background: f.bg, local_date: f.date,
+      project: f.project || null, category: f.category || null, source: f.source || null, external_ref: f.ref || null, is_achievement: f.star, is_background: f.bg, local_date: f.date, task_id: initial?.task_id,
       tags: f.tags.split(',').map(x => x.trim()).filter(Boolean) }
   }
   const remember = () => localStorage.setItem(LAST, JSON.stringify({ project: f.project, category: f.category, source: f.source }))

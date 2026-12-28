@@ -26,7 +26,7 @@ export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e:
         {trash ? <div className="t">{e.title}</div>
           : <button className="rowtitle" onClick={ev => { ev.stopPropagation(); onEdit?.(e) }}><span className="sr">Edit </span>{e.title}</button>}
         {e.impact && <div className="imp">→ {e.impact}</div>}
-        <div>{bg && <span className="pill"><Icon name="layers" size={12} /> background</span>}{[e.project, e.category, e.source, e.external_ref].filter(Boolean).map((x: string, i: number) => <span className="pill" key={i}>{x}</span>)}
+        <div>{e.task_id && <span className="pill" title="This time belongs to a task"><Icon name="check" size={12} /> task</span>}{bg && <span className="pill"><Icon name="layers" size={12} /> background</span>}{[e.project, e.category, e.source, e.external_ref].filter(Boolean).map((x: string, i: number) => <span className="pill" key={i}>{x}</span>)}
           {e.tags && e.tags.split(',').map((t: string) => <span className="pill" key={t}>#{t}</span>)}</div>
       </div>
       <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>

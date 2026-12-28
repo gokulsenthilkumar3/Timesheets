@@ -55,6 +55,12 @@ describe('accounts', () => {
     expect((await post('/api/login', { email: 'me@example.com', password: PW }, '', from('198.51.100.7'))).status).toBe(429)
     expect((await post('/api/login', { email: 'me@example.com', password: PW }, '', from('203.0.113.1'))).status).toBe(200)
   })
+  it('tasks: kept apart per account, and included in a backup that is brought in', async () => {
+    await start({ openSignup: true }); const a = (await join_('a@example.com')).cookie, b = (await join_('b@example.com')).cookie
+    const t = await call(a, 'saveTask', { title: 'Plan', tags: ['x'], subtasks: [{ title: 's' }] }); await call(a, 'saveEntry', { title: 'Plan', minutes: 30, task_id: t.id }); expect((await call(b, 'listTasks')).tasks).toEqual([])
+    const file = await (await fetch(base + '/api/export', { headers: { cookie: a } })).arrayBuffer(); const r = await fetch(base + '/api/import', { method: 'POST', headers: { cookie: b, origin: base, 'content-type': 'application/octet-stream' }, body: file }); expect(r.status).toBe(200)
+    expect((await call(b, 'listTasks')).tasks[0]).toMatchObject({ title: 'Plan', tags: ['x'], sub_total: 1, spent_sec: 1800 })
+  })
   it('a forgotten password can be reset on the server while it runs', async () => {
     await start(); const a = (await join_('me@example.com')).cookie; const x = new Accounts(join(dir, 'data', 'accounts.db')); const next = await x.resetPassword('me@example.com'); await expect(x.resetPassword('no@example.com')).rejects.toThrow('No account'); x.close()
     await expect(call(a, 'today')).rejects.toThrow('401'); expect((await post('/api/login', { email: 'me@example.com', password: PW })).status).toBe(401); expect((await post('/api/login', { email: 'me@example.com', password: next })).status).toBe(200)

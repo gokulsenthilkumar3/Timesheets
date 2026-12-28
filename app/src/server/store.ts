@@ -6,7 +6,7 @@ import { backupTo, checkBackup } from '../main/backup'
 import { purgeTrash } from '../main/api'
 import { HttpError, User } from './accounts'
 
-const TABLES = ['project', 'category', 'source', 'work_day', 'day_break', 'entry', 'entry_span', 'tag', 'entry_tag', 'reminder', 'reminder_fire', 'review_note', 'setting']
+const TABLES = ['project', 'category', 'source', 'task_status', 'task', 'subtask', 'work_day', 'day_break', 'entry', 'entry_span', 'tag', 'entry_tag', 'task_tag', 'reminder', 'reminder_fire', 'review_note', 'setting']
 const DEVICE_SETTINGS = /^(pin_|lock_|backup_|hotkey_|voice_|idle_pending|reminder_snooze|break_paused)/      // belong to one PC, not to the account
 const MAX_OPEN = 50
 

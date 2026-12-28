@@ -256,3 +256,18 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Uploads | rows of a backup are copied into a fresh database | nothing else in an uploaded file is ever used |
 
 **Limits:** needs a connection (nothing is queued offline); reminders only while a tab is open; no password reset or email yet; one server process with its own disk; not deployed.
+
+## 22. Tasks (added, modelled on Zoho ToDo)
+| Topic | Decision | Why |
+|---|---|---|
+| Task and entry | separate; `entry.task_id` links them | a plan can change without rewriting hours worked |
+| Timer on a task | continues the task's entry: one line per day, project/tags copied, moves to the first "doing" column | nothing is typed twice |
+| Views | Agenda, My day, Assigned to me, Created by me, Shared with me, Personal, All | same meaning as in Zoho; all are filters over one list |
+| People | plain names on a task ("who does it", "who asked"); empty = me | works for one user today; no other account can see anything |
+| Personal | no timer, no entries | private errands must never reach a work report |
+| Board | group by status, due date, priority, project, category, tag or person; drop = change that field | every card also has a "Move to" menu for keyboard and touch |
+| Columns | user-defined, each with a meaning (not started / worked on / finished) | rules follow the meaning, not the name |
+| Repeating | the next copy is made when one is finished, always after today; undo removes it | no pile of missed copies |
+| Alerts | only tasks with a due time; can be snoozed | |
+
+**Not built:** real sharing between accounts, comments, attachments, bulk edit, import from Zoho, a calendar view, reports per task.

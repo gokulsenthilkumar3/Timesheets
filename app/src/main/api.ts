@@ -1,13 +1,9 @@
 import { getDb, tx } from './db'
+import { all, get, Lookup, lookupId, lookupTable, nextColor, nowIso, Row, run } from './rows'
 import { dayShares, recomputeDay } from './credit'
 import { localDate, presentMinutes, coverage, weekStart, median, minutesOfDay, secondsBetween, splitAtMidnight } from '../core/time'
 
-type Row = Record<string, any>
-const nowIso = () => new Date().toISOString()
-
-const all = (sql: string, ...p: any[]) => getDb().prepare(sql).all(...p) as Row[]
-const get = (sql: string, ...p: any[]) => getDb().prepare(sql).get(...p) as Row | undefined
-const run = (sql: string, ...p: any[]) => getDb().prepare(sql).run(...p)
+export * from './tasks'
 
 /** Target minutes per day; falls back to 8h if the setting is blank/invalid/<=0. */
 function targetMinutes(): number {
@@ -16,23 +12,6 @@ function targetMinutes(): number {
 }
 
 // ---------- lookups ----------
-const LOOKUPS = { project: 'project', category: 'category', source: 'source' } as const
-type Lookup = keyof typeof LOOKUPS
-/** Table names are interpolated into SQL, so anything coming over IPC must be whitelisted first. */
-function lookupTable(t: unknown): Lookup { if (typeof t === 'string' && Object.prototype.hasOwnProperty.call(LOOKUPS, t)) return t as Lookup; throw new Error('Bad table') }
-
-export const PALETTE = ['#5aa2ff', '#3ecf8e', '#f5b84b', '#ff7a90', '#b48cff', '#4fd1c5', '#ff9f5a', '#8bc34a', '#e879f9', '#94a3b8']
-const nextColor = (table: 'project' | 'category') => PALETTE[Number(get(`SELECT COUNT(*) c FROM ${table} WHERE color IS NOT NULL`)!.c) % PALETTE.length]
-
-function lookupId(table: Lookup, name?: string | null): number | null {
-  const n = name?.trim()
-  if (!n) return null
-  const r = get(`SELECT id FROM ${table} WHERE name = ?`, n)
-  if (r) return r.id
-  if (table === 'source') return Number(run('INSERT INTO source(name) VALUES (?)', n).lastInsertRowid)
-  return Number(run(`INSERT INTO ${table}(name,color) VALUES (?,?)`, n, nextColor(table)).lastInsertRowid)
-}
-
 /** Give every project/category without a colour one from the palette (stable order). */
 function ensureColors() {
   for (const t of ['project', 'category'] as const)
@@ -222,6 +201,8 @@ export interface EntryInput {
   external_ref?: string | null; is_achievement?: boolean; local_date?: string; tags?: string[]
   /** Runs beside other work (build, test run, AI agent): on the day log, but adds no hours. undefined = leave as it is. */
   is_background?: boolean
+  /** The planned task this time belongs to. undefined = leave as it is. */
+  task_id?: number | null
 }
 
 function setTags(entryId: number, tags?: string[]) {
@@ -281,6 +262,7 @@ export function saveEntry(i: EntryInput) {
     const meta = () => [i.title.trim(), i.details ?? null, i.impact ?? null, lookupId('project', i.project), lookupId('category', i.category),
       lookupId('source', i.source), i.external_ref ?? null, i.is_achievement ? 1 : 0, bg] as const
     const base = i.id ? get('SELECT * FROM entry WHERE id=?', i.id) : undefined
+    const task = i.task_id !== undefined ? i.task_id : base?.task_id ?? null
     const bg = (i.is_background ?? !!base?.is_background) ? 1 : 0
     if (i.id && !base) throw new Error('Entry not found')
 
@@ -312,7 +294,7 @@ export function saveEntry(i: EntryInput) {
         id = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,is_background,seconds,minutes,work_day_id,local_date)
              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`, ...meta(), secs, secs / 60, d.id, date).lastInsertRowid)
       }
-      setTags(id!, i.tags); for (const x of new Set([date, base?.local_date ?? date])) recomputeDay(getDb(), x)
+      run('UPDATE entry SET task_id=? WHERE id=?', task, id!); setTags(id!, i.tags); for (const x of new Set([date, base?.local_date ?? date])) recomputeDay(getDb(), x)
       return get('SELECT * FROM entry WHERE id=?', id)!
     }
 
@@ -335,7 +317,7 @@ export function saveEntry(i: EntryInput) {
       }
       run('DELETE FROM entry_span WHERE entry_id=?', m.id)
       for (const p of byDate.get(date)!) run('INSERT INTO entry_span(entry_id,start_at,end_at,seconds,is_background) VALUES (?,?,?,?,?)', m.id, p.start, p.end, p.end ? secondsBetween(p.start, p.end) : 0, bg)
-      recompute(m.id); setTags(m.id, i.tags); kept.push(m)
+      run('UPDATE entry SET task_id=? WHERE id=?', task, m.id); recompute(m.id); setTags(m.id, i.tags); kept.push(m)
     }
     for (const m of members) if (!kept.some(k => k.id === m.id)) { endRunningSpansOf(m.id); run('UPDATE entry SET deleted_at=?, series_id=NULL WHERE id=?', nowIso(), m.id) }
     const sid = kept.length > 1 ? (base?.series_id ?? kept[0].id) : null
@@ -359,6 +341,7 @@ export function deleteEntry(id: number) { return tx(() => { endRunningSpansOf(id
 export function restoreEntry(id: number) { return tx(() => { run('UPDATE entry SET deleted_at=NULL WHERE id=?', id); recomputeDay(getDb(), dateOf(id)); return true }) }
 export function purgeTrash(olderThanDays = 30) {
   const cutoff = new Date(Date.now() - olderThanDays * 864e5).toISOString()
+  run('DELETE FROM task WHERE deleted_at IS NOT NULL AND deleted_at < ?', cutoff)
   return Number(run('DELETE FROM entry WHERE deleted_at IS NOT NULL AND deleted_at < ?', cutoff).changes)
 }
 export function toggleStar(id: number) { run('UPDATE entry SET is_achievement = 1 - is_achievement WHERE id=?', id); return true }
@@ -395,8 +378,8 @@ export function continueEntry(id: number) {
     const sid = e.series_id ?? e.id
     let target = e.local_date === date ? e : get('SELECT * FROM entry WHERE series_id=? AND local_date=? AND deleted_at IS NULL', sid, date)
     if (!target) {
-      const nid = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,is_background,work_day_id,local_date,series_id)
-        SELECT title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,is_background,?,?,? FROM entry WHERE id=?`, day.id, date, sid, e.id).lastInsertRowid)
+      const nid = Number(run(`INSERT INTO entry(title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,is_background,task_id,work_day_id,local_date,series_id)
+        SELECT title,details,impact,project_id,category_id,source_id,external_ref,is_achievement,is_background,task_id,?,?,? FROM entry WHERE id=?`, day.id, date, sid, e.id).lastInsertRowid)
       run('INSERT OR IGNORE INTO entry_tag(entry_id,tag_id) SELECT ?, tag_id FROM entry_tag WHERE entry_id=?', nid, e.id)
       target = get('SELECT * FROM entry WHERE id=?', nid)!
     }
@@ -528,7 +511,8 @@ export function getSnoozes(): Record<number, string> {
 }
 export function snoozeReminders(ids: number[], minutes: number) {
   const m = Math.max(1, Math.min(240, Math.round(+minutes || 10))); const cur = getSnoozes() as Record<string, string>
-  for (const id of ids) cur[String(id)] = new Date(Date.now() + m * 60000).toISOString()
+  const until = new Date(Date.now() + m * 60000).toISOString()
+  for (const id of ids) if (id < 0) run('UPDATE task SET remind_at=? WHERE id=?', until, -id); else cur[String(id)] = until      // negative = a task that is due (due.ts)
   run("INSERT INTO setting(key,value) VALUES ('reminder_snooze',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(cur)); return true
 }
 
