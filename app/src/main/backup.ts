@@ -8,9 +8,9 @@ const DAILY = /^timesheets-\d{4}-\d\d-\d\d\.db$/
 const KEEP = 14
 
 /** Write today's snapshot (replacing an earlier one from today) and keep the last 14 days. */
-export function backupTo(dir: string): string {
+export function backupTo(dir: string, name?: string): string {
   mkdirSync(dir, { recursive: true })
-  const out = join(dir, `timesheets-${localDate()}.db`); const tmp = out + '.tmp'
+  const out = join(dir, name ? `${name}-${localDate()}-${Date.now()}.db` : `timesheets-${localDate()}.db`); const tmp = out + '.tmp'
   rmSync(tmp, { force: true })
   getDb().exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`)   // consistent snapshot, safe while the app is open
   renameSync(tmp, out)                                       // only replaces today's older copy once the new one is complete

@@ -255,7 +255,7 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Sign-in | scrypt, random session token stored hashed, HttpOnly + SameSite=Strict cookie, 30 days, slowed after 5 wrong tries | |
 | Uploads | rows of a backup are copied into a fresh database | nothing else in an uploaded file is ever used |
 
-**Limits:** needs a connection (nothing is queued offline); reminders only while a tab is open; no password reset or email yet; one server process with its own disk; not deployed.
+**Limits:** the website needs a connection (the desktop app does not, see 23); reminders only while a tab is open; no password reset or email yet; one server process with its own disk; not deployed.
 
 ## 22. Tasks (added, modelled on Zoho ToDo)
 | Topic | Decision | Why |
@@ -275,4 +275,18 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Calendar | due dates only; drag to another day | |
 | Import | CSV from any app: columns are guessed, corrected by the user, previewed, then stored; duplicates are skipped | Zoho does not publish its column names |
 
-**Not built:** real sharing between accounts, reports per task, syncing the desktop app with the website.
+**Not built:** real sharing between accounts, reports per task.
+
+## 23. Desktop app and website together (added)
+| Topic | Decision | Why |
+|---|---|---|
+| Shape | the PC keeps a complete database; only changed rows travel (`main/sync.ts`, `main/syncClient.ts`, `POST /api/sync`) | every screen stays instant and works offline |
+| Noticing changes | generated triggers write to `sync_row` which row and which columns changed | no code path can forget to report a change |
+| Ids | each PC gets a number; its new ids are number * 2^32 + n | rows made offline never collide |
+| Same row on both sides | merged by column; for the same column the one that arrives last stays; deleted wins over changed | |
+| Same project, tag or day made twice | joined into one | |
+| Timers | one focus timer: the later start goes on, the earlier ends at that moment | time is never counted twice |
+| First connection | backup, then both sets are joined; the same entry or task (creation time and title) counts as one | nothing lost, nothing doubled |
+| Speed | sent about a second after a change; changes elsewhere arrive through the live connection; a check every minute | |
+| Safety | https, or http inside the own network only; password not stored; sign-in key encrypted by Windows | |
+| Restored backups | restoring on the PC disconnects it; replaced data on the website stops syncing until connected again | an old copy is never mixed in silently |

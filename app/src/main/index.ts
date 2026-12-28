@@ -1,13 +1,14 @@
 import { isReadCall } from './channels'
-import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell, session } from 'electron'
+import { app, BrowserWindow, Notification, ipcMain, Menu, Tray, nativeImage, globalShortcut, powerMonitor, dialog, shell, session, safeStorage } from 'electron'
 import { join } from 'node:path'
-import { writeFileSync, readFileSync } from 'node:fs'
+import { existsSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { openDb } from './db'
 import { dbPath } from './paths'
 import { backupTo, checkBackup, lastBackup, restoreFrom } from './backup'
 import * as api from './api'
 import { tick } from './scheduler'
 import * as lock from './lock'
+import { Link, SyncClient } from './syncClient'
 import * as voice from './voice'
 import { initIdle } from './idle'
 import { fmtDur } from '../core/time'
@@ -94,7 +95,7 @@ function buildTray() {
   }
   refresh(); tray.on('click', () => showMain())
   setInterval(refresh, 60_000)
-  ipcMain.on('tray:refresh', refresh)
+  ipcMain.on('tray:refresh', refresh); ipcMain.on('tray:refresh', () => sync.touched())
 }
 
 /** Global shortcuts (editable in Settings). Returns which ones the OS accepted. */
@@ -126,7 +127,25 @@ function autoBackup() {
   }
 }
 
+// ---- the same data on the website (syncClient.ts). The sign-in key is kept apart from the data, encrypted by Windows for this user.
+let sync: SyncClient
+const linkFile = () => join(app.getPath('userData'), 'sync.json')
+function startSync() {
+  sync = new SyncClient({
+    load: () => { try { if (!existsSync(linkFile())) return null; const { key, ...l } = JSON.parse(readFileSync(linkFile(), 'utf8')); let token: string | undefined; try { token = key ? safeStorage.decryptString(Buffer.from(key, 'base64')) : undefined } catch { /* other Windows user: sign in again */ } return { ...l, token } as Link } catch { return null } },
+    save: l => { if (!l) return rmSync(linkFile(), { force: true }); const { token, ...rest } = l; writeFileSync(linkFile(), JSON.stringify({ ...rest, ...(token && safeStorage.isEncryptionAvailable() && { key: safeStorage.encryptString(token).toString('base64') }) })) },
+    backup: () => backupTo(backupDir(), 'before-connect'),
+    onStatus: s => broadcast('sync-status', s),
+    onData: () => { broadcast('changed'); ipcMain.emit('tray:refresh') }
+  })
+  sync.start()
+}
+
 function registerIpc() {
+  ipcMain.handle('sync:status', guard(() => sync.info()))
+  ipcMain.handle('sync:connect', guard((_e, url: string, email: string, pw: string) => sync.connect(String(url ?? ''), String(email ?? '').trim(), String(pw ?? ''))))
+  ipcMain.handle('sync:disconnect', guard(() => sync.disconnect()))
+  ipcMain.handle('sync:now', guard(() => sync.now().then(() => sync.info())))
   // Whitelist: only exported functions of api.ts are callable by name.
   ipcMain.handle('api', (_e, name: string, ...args: unknown[]) => {
     if (lock.isLocked()) throw new Error('LOCKED')
@@ -161,6 +180,7 @@ function registerIpc() {
     checkBackup(r.filePaths[0])
     const ok = await dialog.showMessageBox({ type: 'warning', buttons: ['Cancel', 'Restore'], defaultId: 0, cancelId: 0, message: 'Replace everything in Timesheets with this backup?', detail: `${r.filePaths[0]}\n\nYour current data is saved in the backup folder first.` })
     if (ok.response !== 1 || lock.isLocked()) return null
+    void sync.disconnect(true)      // else the website would undo the restore
     const safety = restoreFrom(r.filePaths[0], dbPath(), backupDir())
     lock.initLock(); applyHotkeys(); broadcast('lock-changed', lock.isLocked()); broadcast('changed'); ipcMain.emit('tray:refresh')
     return safety
@@ -201,7 +221,7 @@ app.whenReady().then(() => {
   const audioOnly = (d: any) => !d?.mediaTypes || (d.mediaTypes.length > 0 && d.mediaTypes.every((t: string) => t === 'audio'))
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb, d) => cb(perm === 'media' && own(wc.getURL()) && audioOnly(d)))
   session.defaultSession.setPermissionCheckHandler((wc, perm, origin, d) => perm === 'media' && own(origin || wc?.getURL() || '') && audioOnly(d))
-  openDb(dbPath())
+  openDb(dbPath()); startSync()
   lock.initLock(); lock.onLockChange(l => { broadcast('lock-changed', l); ipcMain.emit('tray:refresh') })
   registerIpc()
   buildTray()
@@ -216,10 +236,10 @@ app.whenReady().then(() => {
     broadcast('idle-away'); showMain()
     if (Notification.isSupported()) { const n = new Notification({ title: 'Welcome back', body: `You were away for ${fmtDur(seconds)}. Choose what to do with that time.` }); n.on('click', () => showMain()); n.show() }
   })
-  powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
+  powerMonitor.on('resume', () => sync.now()); powerMonitor.on('resume', run); powerMonitor.on('unlock-screen', run); powerMonitor.on('lock-screen', () => lock.lockNow())
   // automatic backup: shortly after start, then hourly, because the app can stay in the tray for weeks (one file per day)
   setTimeout(autoBackup, 20_000); setInterval(autoBackup, 3600_000)
 })
-app.on('before-quit', () => { quitting = true })
+app.on('before-quit', () => { quitting = true; sync?.stop() })
 app.on('will-quit', () => globalShortcut.unregisterAll())
 app.on('window-all-closed', () => { /* stay alive in tray */ })

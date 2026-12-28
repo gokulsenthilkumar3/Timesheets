@@ -17,6 +17,7 @@ import { Switcher } from './Switcher'
 import { ZoneWarning } from './WebSettings'
 import { Icon, Modal, useToast } from './ui'
 import { call, cmd, ymd, WEB } from './hooks'
+import { SyncLine } from './SyncSettings'
 import { getThemePref, setThemePref, resolvedTheme } from './theme'
 import icon from '../../../resources/icon.png'
 
@@ -91,7 +92,7 @@ export function App() {
           <button className="nav" title="Command palette (Ctrl+K)" onClick={() => setPal(true)}><Icon name="cmd" size={17} /><span className="lbl">Commands <kbd>Ctrl K</kbd></span></button>
           <button className="nav" title="Help and shortcuts (?)" onClick={() => setHelp(true)}><Icon name="book" size={17} /><span className="lbl">Help <kbd>?</kbd></span></button>
           <button className="nav" title="Toggle theme" onClick={() => setThemePref(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
-          {WEB ? <span className="who" title={window.ts.web!.email}>{window.ts.web!.email}</span> : <span>Private · local only</span>}
+          {WEB ? <span className="who" title={window.ts.web!.email}>{window.ts.web!.email}</span> : <SyncLine open={() => { sessionStorage.setItem('settings-tab', 'sync'); go('settings'); window.dispatchEvent(new Event('ts-sync-tab')) }} />}
         </div>
       </nav>
       {more && <div className="scrim" onClick={() => setMore(false)} />}

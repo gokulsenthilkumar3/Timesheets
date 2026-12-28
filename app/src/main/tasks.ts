@@ -1,5 +1,5 @@
 import { getDb, tx } from './db'
-import { all, get, lookupId, nowIso, Row, run } from './rows'
+import { all, get, lookupId, nowIso, Row, run, putTags } from './rows'
 import { continueEntry, isRealDate, startTimer, stopEntry, today } from './api'
 import { atLocal, localDate, secondsBetween } from '../core/time'
 import { nextDue, Repeat } from '../core/tasks'
@@ -57,7 +57,7 @@ function setStatus(id: number, statusId: number) {
         SELECT title,notes,?,priority,?,due_time,?,estimate_min,project_id,category_id,external_ref,assignee,created_by,is_personal,repeats,repeat_day,position,?,? FROM task WHERE id=?`,
         firstOf('todo'), due, remindAt(due, t.due_time), now, now, id).lastInsertRowid)
       run('INSERT INTO task_tag(task_id,tag_id) SELECT ?,tag_id FROM task_tag WHERE task_id=?', nid, id)
-      run('INSERT INTO subtask(task_id,title,position) SELECT ?,title,position FROM subtask WHERE task_id=? ORDER BY position', nid, id)
+      for (const x of all('SELECT title,position FROM subtask WHERE task_id=? ORDER BY position', id)) run('INSERT INTO subtask(task_id,title,position) VALUES (?,?,?)', nid, x.title, x.position)
       run('UPDATE task SET next_id=? WHERE id=?', nid, id)
     }
   } else if (!done && was && t.next_id) {
@@ -99,13 +99,14 @@ export function saveTask(i: TaskInput) {
     if (now.is_personal && !t.is_personal && get('SELECT 1 x FROM entry WHERE task_id=? AND deleted_at IS NULL', id)) throw new Error('This task has work hours on it, so it cannot become personal')
     if (!isNew) set.updated_at = nowIso()
     const k = Object.keys(set); if (k.length) run(`UPDATE task SET ${k.map(x => x + '=?').join(',')} WHERE id=?`, ...k.map(x => set[x]), id)
-    if (i.tags) {
-      run('DELETE FROM task_tag WHERE task_id=?', id)
-      for (const g of i.tags.map(x => String(x).trim().replace(/^#/, '')).filter(Boolean)) { run('INSERT OR IGNORE INTO tag(name) VALUES (?)', g); run('INSERT OR IGNORE INTO task_tag(task_id,tag_id) SELECT ?, id FROM tag WHERE name=?', id, g) }
-    }
-    if (i.subtasks) {
-      run('DELETE FROM subtask WHERE task_id=?', id)
-      i.subtasks.filter(s => s.title?.trim()).forEach((s, n) => run('INSERT INTO subtask(task_id,title,is_done,position) VALUES (?,?,?,?)', id, s.title.trim(), s.is_done ? 1 : 0, n))
+    if (i.tags) putTags('task', id, i.tags)
+    if (i.subtasks) {      // unchanged ones keep their row, so edits on two devices do not double them
+      const old = all('SELECT * FROM subtask WHERE task_id=? ORDER BY position', id)
+      i.subtasks.filter(s => s.title?.trim()).forEach((s, n) => {
+        const j = old.findIndex(o => o.title === s.title.trim()), o = j < 0 ? null : old.splice(j, 1)[0], done = s.is_done ? 1 : 0
+        if (o) run('UPDATE subtask SET is_done=?, position=? WHERE id=?', done, n, o.id); else run('INSERT INTO subtask(task_id,title,is_done,position) VALUES (?,?,?,?)', id, s.title.trim(), done, n)
+      })
+      for (const o of old) run('DELETE FROM subtask WHERE id=?', o.id)
     }
     if (i.status_id !== undefined && i.status_id !== t.status_id) setStatus(id, i.status_id)
     return getTask(id)

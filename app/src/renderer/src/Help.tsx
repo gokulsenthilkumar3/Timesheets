@@ -21,6 +21,7 @@ export function Help({ onClose }: { onClose: () => void }) {
       <li>A task can have several <b>sessions</b>, even on different days: open it and <b>Add session</b>, or press ▶ on it to continue it now.</li>
       <li><b>Several tasks:</b> one timer runs at a time; switch with one click on Today{WEB ? '' : ', from the tray, or with the shortcut'}. Pin the tasks you return to often.</li>
       <li><b>Tasks</b> are what you plan; entries are time you worked. Press ▶ on a task and the time lands in your timesheet with its project and tags. <b>Personal</b> tasks never count as work.</li>
+      {!WEB && <li><b>Website:</b> Settings → Website connects this app to your account, so both show the same. It keeps working without a connection and catches up later.</li>}
       <li><b>Assigned to me / Created by me / Shared with me</b> follow the names in “Who does it?” and “Who asked for it?”. The names are your own notes: nobody else sees your tasks.</li>
       <li><b>Shared time:</b> when two tasks overlap, the time is split between them so your total stays right. Change the split in the Day log.</li>
       <li><b>Background:</b> tick it for a build, a long test run or an AI agent. It runs beside your timer and adds no hours.</li>

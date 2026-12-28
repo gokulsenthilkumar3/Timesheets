@@ -4,10 +4,10 @@ import { join } from 'node:path'
 import { connect, withDb } from '../main/db'
 import { backupTo, checkBackup } from '../main/backup'
 import { purgeTrash } from '../main/api'
+import { DEVICE_SETTINGS } from '../main/sync'
 import { HttpError, User } from './accounts'
 
 const TABLES = ['project', 'category', 'source', 'task_status', 'task', 'subtask', 'task_comment', 'task_file', 'work_day', 'day_break', 'entry', 'entry_span', 'tag', 'entry_tag', 'task_tag', 'reminder', 'reminder_fire', 'review_note', 'setting']
-const DEVICE_SETTINGS = /^(pin_|lock_|backup_|hotkey_|voice_|idle_pending|reminder_snooze|break_paused)/      // belong to one PC, not to the account
 const MAX_OPEN = 50
 
 /** One SQLite file per account, so no query can ever reach another account's work. */

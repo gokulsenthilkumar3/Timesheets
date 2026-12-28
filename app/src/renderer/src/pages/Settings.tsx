@@ -3,6 +3,7 @@ import { call, useData, WEB } from '../hooks'
 import { Chips, Dot, Icon, TimeInput, useToast } from '../ui'
 import { getThemePref, setThemePref, ThemePref } from '../theme'
 import type { VoiceStatus } from '../global'
+import { SyncSettings } from '../SyncSettings'
 import { WebAccount, WebData, WebNotify } from '../WebSettings'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -18,7 +19,8 @@ function DayPicker({ value, onChange }: { value: string; onChange: (v: string) =
 
 export function Settings() {
   const toast = useToast()
-  const [tab, setTab] = useState('general')
+  const [tab, setTab] = useState(() => { const t = sessionStorage.getItem('settings-tab') ?? 'general'; sessionStorage.removeItem('settings-tab'); return t })
+  useEffect(() => { const h = () => { setTab('sync'); sessionStorage.removeItem('settings-tab') }; window.addEventListener('ts-sync-tab', h); return () => window.removeEventListener('ts-sync-tab', h) }, [])
   const [s, setS] = useState<Record<string, string>>({}); const [rem, setRem] = useState<any[]>([]); const [auto, setAuto] = useState(false)
   const [lists, reloadLists] = useData<any>('lists'); const [theme, setTheme] = useState<ThemePref>(getThemePref())
   const [sec, setSec] = useState({ hasPin: false, cur: '', next: '', next2: '', msg: '' })
@@ -36,7 +38,7 @@ export function Settings() {
   const saveRem = (r: any) => call('saveReminder', r).then(x => { setRem(x); toast('Reminder saved', { kind: 'ok' }) })
 
   return (<><div className="pagehead"><h1>Settings</h1></div>
-    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags'], ['account', 'Account']].filter(([k]) => WEB ? k !== 'voice' && k !== 'security' : k !== 'account').map(([k, l]) =>
+    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags'], ['sync', 'Website'], ['account', 'Account']].filter(([k]) => WEB ? k !== 'voice' && k !== 'security' && k !== 'sync' : k !== 'account').map(([k, l]) =>
       <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
     {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
@@ -104,6 +106,7 @@ export function Settings() {
       <label style={{ marginTop: 14, maxWidth: 360 }}>Auto-lock after hidden in tray (minutes, 0 = immediately)
         <input type="number" min={0} value={s.lock_after_min ?? '5'} onChange={e => { setS({ ...s, lock_after_min: e.target.value }); window.ts.setLockAfter(+e.target.value) }} /></label></div>}
 
+    {tab === 'sync' && !WEB && <SyncSettings />}
     {tab === 'data' && WEB && <WebData />}
     {tab === 'account' && WEB && <WebAccount />}
     {tab === 'data' && !WEB && <div className="card">

@@ -3,6 +3,8 @@ import { timingSafeEqual, createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join, relative } from 'node:path'
 import * as api from '../main/api'
+import { collect, mergeIn, newDevice, state } from '../main/sync'
+import { SCHEMA_VERSION } from '../main/db'
 import { isReadCall } from '../main/channels'
 import { collectDue } from '../main/due'
 import { Accounts, HttpError, Throttle, User } from './accounts'
@@ -23,7 +25,7 @@ export interface Options {
 }
 /** Only these may send more than 2 MB. */
 const LARGE = new Set(['addTaskFile', 'importTasks'])
-const INTERNAL = new Set(['isRealDate', 'purgeTrash'])
+const INTERNAL = new Set(['isRealDate', 'purgeTrash', 'hasWork'])
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' }
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
@@ -45,17 +47,17 @@ export function createApp(o: Options): { server: Server; close: () => Promise<vo
   if (o.webDir) for (const f of readdirSync(o.webDir, { recursive: true, withFileTypes: true })) if (f.isFile()) { const p = join(f.parentPath, f.name); files.set('/' + relative(o.webDir, p).replace(/\\/g, '/'), readFileSync(p)) }
 
   // ---- live updates: one open connection per tab ----
-  interface Tab { res: ServerResponse; user: string; client: string; token: string }
+  interface Tab { res: ServerResponse; user: string; client: string; token: string; app: boolean }
   const tabs = new Set<Tab>()
   const send = (t: Tab, event: string, data: unknown = {}) => t.res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
   const changed = (user: string, except?: string) => { for (const t of tabs) if (t.user === user && t.client !== except) send(t, 'changed') }
   const drop = (user: string, which: (t: Tab) => boolean) => { for (const t of [...tabs]) if (t.user === user && which(t)) { send(t, 'signedout'); t.res.end(); tabs.delete(t) } }
   const timers = [
     setInterval(() => {   // reminders go to accounts that have the site open
-      for (const id of new Set([...tabs].map(t => t.user))) try {
+      for (const id of new Set([...tabs].filter(t => !t.app).map(t => t.user))      /* a PC reminds by itself */) try {
         const u = accounts.get(id); if (!u) continue
         const due = store.run(u, () => collectDue(), true)
-        if (due.length) for (const t of tabs) if (t.user === id) send(t, 'reminder', due.map(r => ({ id: r.id, kind: r.kind, label: r.label })))
+        if (due.length) for (const t of tabs) if (t.user === id && !t.app) send(t, 'reminder', due.map(r => ({ id: r.id, kind: r.kind, label: r.label })))
       } catch (e) { console.error('reminders', e) }
     }, 30_000),
     setInterval(() => { for (const t of [...tabs]) if (accounts.session(t.token)) t.res.write(': ping\n\n'); else { t.res.end(); tabs.delete(t) } }, 25_000),
@@ -115,10 +117,24 @@ export function createApp(o: Options): { server: Server; close: () => Promise<vo
       try { r = store.run(u, () => (api as any)[name](...args), write) } catch (e: any) { throw new HttpError(400, String(e?.message ?? e)) }
       json({ result: r ?? null }); if (write) changed(u.id, client); return
     }
+    if (path.startsWith('/api/sync') && req.method === 'POST') {      // the desktop app (main/syncClient.ts)
+      const b = await input(16_000_000)
+      if (b.version !== SCHEMA_VERSION) throw new HttpError(426, Number(b.version) < SCHEMA_VERSION ? 'This app is older than the website. Please install the new version.' : 'The website is older than this app. Please update the website.')
+      if (path === '/api/sync/hello') return json(store.run(u, () => ({ epoch: state('epoch'), valid: Number(b.cursor) <= state('rev') })))
+      if (path === '/api/sync/join') return json(store.run(u, () => ({ ...newDevice(), empty: !api.hasWork() }), true))
+      if (path !== '/api/sync' || !Array.isArray(b.changes) || !Number.isSafeInteger(b.cursor)) throw new HttpError(400, 'Bad request')
+      const r = store.run(u, () => {
+        if (b.epoch !== state('epoch') || b.cursor > state('rev')) throw new HttpError(409, 'The data on the website was replaced by a backup. Connect again to join it with this PC.')
+        const m = b.changes.length ? mergeIn(b.changes, b.first === true, b.mine === true) : { remap: [], skipped: [], rejected: 0 }
+        const files = new Set<string>(b.changes.filter((c: any) => c.t === 'task_file' && c.row).map((c: any) => `${c.t}:${c.k}`))      // no need to send a file back
+        return { ...m, ...(b.cursor < 0 ? { changes: [], cursor: -1, more: false } : collect(b.cursor, undefined, files)) }
+      }, b.changes.length > 0)
+      json(r); if (b.changes.length) changed(u.id, client); return
+    }
     if (route === 'GET /api/events') {
       if ([...tabs].filter(t => t.user === u.id).length >= 30) throw new HttpError(429, 'Too many open tabs')
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); res.write('retry: 3000\n\n')
-      const t: Tab = { res, user: u.id, client: url.searchParams.get('client') ?? '', token }; tabs.add(t); req.on('close', () => tabs.delete(t)); return
+      const t: Tab = { res, user: u.id, client: url.searchParams.get('client') ?? '', token, app: url.searchParams.has('app') }; tabs.add(t); req.on('close', () => tabs.delete(t)); return
     }
     if (route === 'GET /api/export') {
       const f = store.export(u); res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="timesheets-${new Date().toISOString().slice(0, 10)}.db"` }); res.end(f); return

@@ -31,6 +31,13 @@ contextBridge.exposeInMainWorld('ts', {
     transcribe: (samples: Float32Array) => ipcRenderer.invoke('voice:transcribe', samples),
     onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => on('voice-progress', cb)
   },
+  sync: {
+    status: () => ipcRenderer.invoke('sync:status'),
+    connect: (url: string, email: string, password: string) => ipcRenderer.invoke('sync:connect', url, email, password),
+    disconnect: () => ipcRenderer.invoke('sync:disconnect'),
+    now: () => ipcRenderer.invoke('sync:now'),
+    onStatus: (cb: (s: unknown) => void) => on('sync-status', cb)
+  },
   testReminder: () => ipcRenderer.invoke('test:reminder'),
   applyHotkeys: () => ipcRenderer.invoke('hotkeys:apply'),
   onReminder: (cb: (due: { id: number; kind: string; label: string | null }[]) => void) => on('reminder-fired', cb),

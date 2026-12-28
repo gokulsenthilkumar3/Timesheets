@@ -1,6 +1,6 @@
 import { getDb, tx } from './db'
-import { all, get, Lookup, lookupId, lookupTable, nextColor, nowIso, Row, run } from './rows'
-import { dayShares, recomputeDay } from './credit'
+import { all, get, Lookup, lookupId, lookupTable, nextColor, nowIso, Row, run, putTags } from './rows'
+import { dayShares, recomputeDay, refreshEntry } from './credit'
 import { localDate, presentMinutes, coverage, weekStart, median, minutesOfDay, secondsBetween, splitAtMidnight } from '../core/time'
 
 export * from './tasks'
@@ -205,22 +205,12 @@ export interface EntryInput {
   task_id?: number | null
 }
 
-function setTags(entryId: number, tags?: string[]) {
-  if (!tags) return
-  run('DELETE FROM entry_tag WHERE entry_id=?', entryId)
-  for (const t of tags.map(x => x.trim()).filter(Boolean)) {
-    run('INSERT OR IGNORE INTO tag(name) VALUES (?)', t)
-    run('INSERT OR IGNORE INTO entry_tag(entry_id,tag_id) SELECT ?, id FROM tag WHERE name=?', entryId, t)
-  }
-}
+const setTags = (entryId: number, tags?: string[]) => { if (tags) putTags('entry', entryId, tags) }
 
 /** Recompute an entry's total and first-start/last-end from its sessions (a running session counts when it is stopped). */
 function recompute(id: number) {
-  const sp = all('SELECT * FROM entry_span WHERE entry_id=? ORDER BY start_at', id)
-  if (!sp.length) return
-  const running = sp.some(x => !x.end_at)
-  const lastEnd = sp.reduce((m: string, x) => (x.end_at && x.end_at > m ? x.end_at : m), '')
-  run('UPDATE entry SET start_at=?, end_at=?, updated_at=? WHERE id=?', sp[0].start_at, running ? null : lastEnd, nowIso(), id)
+  if (!refreshEntry(getDb(), id)) return
+  run('UPDATE entry SET updated_at=? WHERE id=?', nowIso(), id)
   recomputeDay(getDb(), get('SELECT local_date d FROM entry WHERE id=?', id)!.d)      // its time may be shared with other tasks of that day
 }
 
@@ -706,6 +696,8 @@ export function missingDays(from: string, to: string): string[] {
 }
 
 // ---------- settings / reminders / reviews ----------
+/** Anything logged or planned yet? */
+export function hasWork(): boolean { return !!get('SELECT 1 x FROM entry UNION ALL SELECT 1 FROM task LIMIT 1') }
 const PROTECTED = /^pin_/   // security keys are managed only by lock.ts, never via the generic settings API
 export function getSettings() { return Object.fromEntries(all('SELECT key,value FROM setting').filter(r => !PROTECTED.test(r.key)).map(r => [r.key, r.value])) }
 export function setSetting(key: string, value: string) {

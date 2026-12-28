@@ -4,7 +4,7 @@ import * as api from './api'
 import { isReadCall } from './channels'
 
 // Every function exported by api.ts is either a read or a write. Adding one without listing it here fails this test on purpose.
-const READS = ['listReviews', 'getIdlePending', 'getReview', 'getSettings', 'getSnoozes', 'day', 'dayLog', 'entriesCsv', 'entrySessions', 'insights', 'listEntries', 'listReminders', 'lists', 'missingDays', 'reportMarkdown', 'today', 'weekGrid', 'openDays', 'quickTasks', 'listTasks', 'getTask', 'listTaskExtras', 'getTaskFile']
+const READS = ['hasWork', 'listReviews', 'getIdlePending', 'getReview', 'getSettings', 'getSnoozes', 'day', 'dayLog', 'entriesCsv', 'entrySessions', 'insights', 'listEntries', 'listReminders', 'lists', 'missingDays', 'reportMarkdown', 'today', 'weekGrid', 'openDays', 'quickTasks', 'listTasks', 'getTask', 'listTaskExtras', 'getTaskFile']
 const WRITES = ['addLookup', 'archiveLookup', 'unarchiveLookup', 'checkIn', 'checkOut', 'closeDay', 'continueEntry', 'deleteBreak', 'deleteEntry', 'endBreak', 'importLegacyCsv', 'purgeTrash',
   'recordAway', 'reopenDay', 'resolveIdle', 'restoreEntry', 'saveBreak', 'saveEntry', 'saveReminder', 'saveReview', 'setColor', 'setDayTimes', 'setDayType', 'setSetting', 'snoozeReminders',
   'startBreak', 'startTimer', 'stopTimer', 'toggleStar', 'toggleTimer', 'stopEntry', 'togglePin', 'setShares', 'saveTask', 'completeTask', 'moveTask', 'deleteTask', 'restoreTask', 'startTask', 'saveTaskStatuses', 'saveTasks', 'deleteTasks', 'restoreTasks', 'saveComment', 'deleteComment', 'addTaskFile', 'deleteTaskFile', 'importTasks']
