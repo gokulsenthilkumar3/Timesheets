@@ -39,7 +39,7 @@ export function TimeGrid({ from, days = 1, follow, onChanged }: { from: string; 
       const end = (i: any) => { if (!i.end) return d.isToday ? nowMin : 1440; return ymd(new Date(i.end)) > d.date ? 1440 : min(i.end) }
       const l: Block[] = d.items.filter((i: any) => !['checkin', 'checkout'].includes(i.kind)).map((i: any) => { const a = min(i.start); return { key: i.kind + (i.span_id ?? i.break_id ?? i.start), kind: i.kind, i, a, b: Math.max(end(i), a + 1), col: 0, of: 1 } })
       const p: Block[] = d.plan.map((i: any) => ({ key: 'plan' + i.id, kind: 'plan', i, a: i.start_min, b: i.end_min, col: 0, of: 1 })); pack(l.filter(b => b.kind === 'work')); pack(p)
-      for (const b of [...l.filter(b => b.kind !== 'gap'), ...p]) { lo = Math.min(lo, b.a); hi = Math.max(hi, b.b) } if (d.isToday) hi = Math.max(hi, nowMin + 30)
+      for (const b of [...l.filter(b => b.kind !== 'gap'), ...p]) { lo = Math.min(lo, b.a); hi = Math.max(hi, b.b) } for (const i of d.items) if (i.kind === 'checkin' && ymd(new Date(i.start)) === d.date) lo = Math.min(lo, min(i.start)); if (d.isToday) hi = Math.max(hi, nowMin + 30)
       return { ...d, blocks: [...l, ...p], lanes: d.plan.length > 0 && (d.date === today || (days === 1 && d.date < today)) }
     })
     return { cols, lo: Math.max(0, Math.floor(lo / 60) * 60), hi: Math.min(1440, Math.ceil(hi / 60) * 60) }
@@ -117,6 +117,7 @@ export function TimeGrid({ from, days = 1, follow, onChanged }: { from: string; 
         {hold?.block && hold.date === c.date && hold.from.date !== c.date && shape(c, { ...hold.block, a: hold.a, b: hold.b, col: 0, of: 1 }, true)}
         {hold?.mode === 'new' && hold.on && hold.date === c.date && <div className="ddrag" style={{ top: y(hold.a), height: y(hold.b) - y(hold.a) }}>{hhmm(hold.a)}–{hhmm(hold.b)}</div>}{ghost?.date === c.date && <div className="ddrag" style={{ top: y(ghost!.a), height: y(ghost!.b) - y(ghost!.a) }}>{hhmm(ghost!.a)}–{hhmm(ghost!.b)} {dragged?.title}</div>}
         {c.isToday && nowMin >= lo && nowMin <= hi && <div className="dnow" style={{ top: y(nowMin) }} />}</div>)}</div></div></div>
+    {days === 1 && <p className="dfoot">{hhmm(lo)}–{hhmm(hi)}: your calendar hours, longer when the day is. <button className="link" onClick={() => window.dispatchEvent(new CustomEvent('ts-cmd', { detail: { name: 'goto', detail: 'settings' } }))}>Change</button></p>}
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); done() }} /></Modal>}
     {add && <Modal title={`Log time, ${fmtDate(add.date)}`} onClose={() => setAdd(null)}><EntryForm initial={{ local_date: add.date, presetSession: add }} allowTimer={false} onDone={() => { setAdd(null); done() }} /></Modal>}
     {plan && <PlanModal p={plan} onClose={() => setPlan(null)} onSaved={done} />}{brk && <BreakModal date={brk.date} brk={brk.b} onClose={() => setBrk(null)} onSaved={done} />}</>

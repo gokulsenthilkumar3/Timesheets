@@ -1,43 +1,30 @@
-import { Icon, Modal } from './ui'
+import { useState } from 'react'
 import { WEB } from './hooks'
+import { Icon, Modal } from './ui'
 
-const KEYS: [string[], string][] = [
-  [['Ctrl', 'K'], 'Search: tasks, logged work, projects, every page and action'], [['N'], 'Go to the bar at the top: start something, or log it'], [['T'], 'New task'], [['/'], 'Search entries'], [['?'], 'This help'],
-  [['Enter'], 'Start the timer; with a time filled in, log it'], [['Shift', 'Enter'], 'In the full form: start a timer instead of logging'], [['Ctrl', 'M'], 'Dictate with your voice (in a title or details field)'], [['Esc'], 'Close a dialog / cancel a recording'],
-  [['Ctrl', 'Alt', 'L'], 'Quick add from anywhere (changeable in Settings)'], [['Ctrl', 'Alt', 'T'], 'Start / stop the timer from anywhere (continues your last task)'],
-  [['Ctrl', 'Alt', 'S'], 'Switch task from anywhere: type to search, Enter to switch, Ctrl + 1 to 9 to pick'],
-  [['Alt', '↑ ↓'], 'On a calendar block: move it 15 minutes (with Shift: stretch it; ← → in Week: another day)'],
-  [['↑', '↓'], 'In a time box: +/- 1 minute (Shift = 15 minutes, Ctrl = 1 second)']
+type Key = [keys: string[], does: string, desktop?: true]
+const KEYS: { title: string; icon: string; note?: string; keys: Key[] }[] = [
+  { title: 'Anywhere in the app', icon: 'search', keys: [[['Ctrl', 'K'], 'Search tasks, work, projects and pages'], [['N'], 'Go to the bar at the top'], [['T'], 'New task'], [['/'], 'Search all entries'], [['?'], 'Open this help'], [['Esc'], 'Close a window or cancel']] },
+  { title: 'In the bar and the forms', icon: 'timer', keys: [[['Enter'], 'Start the timer, or log it if a time is filled in'], [['Shift', 'Enter'], 'In the full form: start a timer instead'], [['↑', '↓'], 'In a time box: 1 minute (Shift: 15, Ctrl: 1 second)'], [['Ctrl', 'M'], 'Speak instead of typing', true]] },
+  { title: 'On a calendar block', icon: 'calendar', keys: [[['Alt', '↑ ↓'], 'Move it by 15 minutes'], [['Alt', 'Shift', '↑ ↓'], 'Make it longer or shorter'], [['Alt', '← →'], 'Move it to another day (Week)']] },
+  { title: 'From any other program', icon: 'switch', note: 'You can change these in Settings.', keys: [[['Ctrl', 'Alt', 'T'], 'Start or stop the timer', true], [['Ctrl', 'Alt', 'S'], 'Switch to another task', true], [['Ctrl', 'Alt', 'L'], 'Log something quickly', true]] }
 ]
-/** In-app help: shortcuts and the few ideas that are not obvious. */
+const TOPICS: { title: string; icon: string; points: [string, string][] }[] = [
+  { title: 'Your day', icon: 'home', points: [['Check in and out', 'mark when you were at work. Breaks are taken off.'], ['Logged', 'is what you recorded. Not logged is the rest, and one click fills it.'], ['Shared time', 'Two tasks at once split the time, so the total stays right.']] },
+  { title: 'Logging work', icon: 'timer', points: [['Timer', 'One runs at a time. Switch in the bar at the top and pin the tasks you return to.'], ['Without the timer', 'Type a length such as 45m, or a start and an end.'], ['Background', 'is for a build or a long test. It adds no hours.']] },
+  { title: 'Tasks', icon: 'tasks', points: [['A task', 'is what you plan. Press Start and its time lands in your timesheet.'], ['My day', 'holds the tasks you picked for today.'], ['Personal', 'tasks never count as work and never reach a report.']] },
+  { title: 'Calendar and plans', icon: 'calendar', points: [['Drag', 'over free time to log it. Drag a block to move it, or its edge to stretch it.'], ['Dashed blocks', 'are plans. They count only after you say you did them.'], ['The hours shown', 'start at 09:00 unless you change it, and grow with your day.']] },
+  { title: 'Projects, tags and people', icon: 'library', points: [['Tags', 'Type #name while adding a task, or a new word in any Tags field.'], ['People', 'are your own notes about who asked or who does it. Nobody else sees them.'], ['Tracked in', 'turns ticket numbers into links.']] },
+  { title: 'Your data', icon: 'database', points: WEB ? [['Backup', 'A copy is made every day. Settings gives you a full copy at any time.'], ['Devices', 'Everything signed in to your account stays in step.'], ['Deleted work', 'stays in Trash for 30 days.']] : [['Backup', 'It stays on this PC, with a copy made every day.'], ['Website', 'Connect your account in Settings and both show the same.'], ['Deleted work', 'stays in Trash for 30 days.']] }
+]
+/** In-app help: the shortcuts by place, and the few ideas that are not obvious. */
 export function Help({ onClose }: { onClose: () => void }) {
-  return <Modal title="Help and shortcuts" onClose={onClose} width={680}>
-    <h3 style={{ marginTop: 0 }}>Keyboard</h3>
-    <div className="helpkeys">{KEYS.filter(([k]) => !WEB || !(k.includes('Ctrl') && k.includes('Alt') || k.includes('M'))).map(([k, d]) => <div key={d} className="row" style={{ gap: 10, flexWrap: 'nowrap', marginBottom: 4 }}>
-      <span style={{ minWidth: 150, whiteSpace: 'nowrap' }}>{k.map((x, i) => <span key={i}>{i > 0 && ' + '}<kbd>{x}</kbd></span>)}</span><span className="mute">{d}</span></div>)}</div>
-    <h3>How it fits together</h3>
-    <ul style={{ lineHeight: 1.6, paddingLeft: 18, margin: 0 }}>
-      <li><b>Check in / out</b> marks the day. <b>Present</b> time = out minus in minus breaks; <b>Logged</b> = what you recorded; <b>Coverage</b> = logged ÷ present.</li>
-      <li>Log with a <b>duration</b> (<code>30m</code>, <code>1h 1m 1s</code>), or a <b>start and end</b> (any two of start / end / duration give the third). Times are 24-hour.</li>
-      <li>A task can have several <b>sessions</b>, even on different days: open it and <b>Add session</b>, or press ▶ on it to continue it now.</li>
-      <li><b>Several tasks:</b> one timer runs at a time; click the bar at the top and pick another{WEB ? '' : ', or use the tray or the shortcut'}. Pin the ones you return to often.</li>
-      <li><b>Tasks</b> are what you plan; entries are time you worked. Press ▶ on a task and the time lands in your timesheet with its project and tags. <b>Personal</b> tasks never count as work.</li>
-      {!WEB && <li><b>Website:</b> Settings → Website connects this app to your account, so both show the same. It keeps working without a connection and catches up later.</li>}
-      <li><b>People</b> (Projects & tags → People) are the names for “Who does it?” and “Who asked for it?”. They are your own notes: nobody else sees your tasks. Leave a field empty when it is you.</li>
-      <li><b>Tags:</b> type <code>#name</code> in “Add a task”, type a new word in any Tags field, or add them under Projects & tags → Tags.</li>
-      <li><b>Shared time:</b> when two tasks overlap, the time is split between them so your total stays right. Change the split in Timesheet → Day.</li>
-      <li><b>Background:</b> tick it for a build, a long test run or an AI agent. It runs beside your timer and adds no hours.</li>
-      <li><b>Calendar</b> (Today, Day and Week → Calendar): drag over free time to log it, drag a block to move it, drag its edge to stretch it. On a phone, hold a block for a moment first.</li>
-      <li><b>Plans</b> are the dashed blocks: drag over time still ahead, or drag a task from Today onto the calendar. They never count as worked time; click one to start it, or to say you did it.</li>
-      <li><b>Too full:</b> when planned and due work is more than what is left of the day, Today says so. It is only a warning (Settings → General).</li>
-      <li><b>Copy the week before</b> (Week) repeats a week as a plan, or as logged time. <b>Reports</b> are saved as PDF{WEB ? ': choose “Save as PDF” in the print window' : ''}.</li>
-      <li><b>Projects & tags → Tracked in:</b> give a tool its ticket address and every ticket number becomes a link.</li>
-      {!WEB && <><li><b>Away detection</b> asks what to do with time you were idle or locked; Esc keeps it.</li>
-      <li><b>Voice</b>: download a model once in Settings → Voice; after that speech is turned into text on this PC and the audio is never stored.</li>
-      <li>Everything is stored only on this PC (<code>%APPDATA%\timesheets</code>) and backed up daily. A PIN lock is optional (Settings → Security); it is not disk encryption.</li></>}
-      {WEB && <li>Your entries are stored on the server in a database of their own and backed up daily. Settings → Data gives you a full copy at any time.</li>}
-      {WEB && <li>Every device signed in to your account stays in step: start a timer on one and stop it on another.</li>}
-    </ul>
-    <p className="mute small" style={{ marginBottom: 0 }}><Icon name="alert" size={13} /> Deleted entries stay in Trash (Timesheet → All entries → Trash) for 30 days.</p>
+  const [tab, setTab] = useState<'keys' | 'how'>('keys')
+  const groups = KEYS.map(g => ({ ...g, keys: g.keys.filter(k => !WEB || !k[2]) })).filter(g => g.keys.length)
+  return <Modal title="Help and shortcuts" onClose={onClose} width={940}>
+    <div className="tabs" role="tablist">{([['keys', 'Shortcuts'], ['how', 'How it works']] as const).map(([k, l]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'keys' ? <div className="helpkeys">{groups.map(g => <section key={g.title}><h3><Icon name={g.icon} size={16} /> {g.title}</h3>{g.note && <p className="mute small">{g.note}</p>}
+        <dl>{g.keys.map(([k, d]) => <div key={d}><dt>{d}</dt><dd>{k.map(x => <kbd key={x}>{x}</kbd>)}</dd></div>)}</dl></section>)}</div>
+      : <div className="helphow">{TOPICS.map(t => <section key={t.title}><h3><Icon name={t.icon} size={16} /> {t.title}</h3>{t.points.map(([b, x]) => <p key={b}><b>{b}</b> {x}</p>)}</section>)}</div>}
   </Modal>
 }
