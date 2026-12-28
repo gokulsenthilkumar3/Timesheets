@@ -14,6 +14,7 @@ export const TABLES: Record<string, Def> = {
   entry: { refs: { work_day_id: 'work_day', project_id: 'project', category_id: 'category', source_id: 'source', task_id: 'task' }, soft: { series_id: 'entry' } },
   entry_span: { refs: { entry_id: 'entry' } }, day_break: { refs: { work_day_id: 'work_day' } },
   task_tag: { pk: ['task_id', 'tag_id'], refs: { task_id: 'task', tag_id: 'tag' } }, entry_tag: { pk: ['entry_id', 'tag_id'], refs: { entry_id: 'entry', tag_id: 'tag' } },
+  plan_block: { refs: { task_id: 'task', project_id: 'project', category_id: 'category' } }, goal: { refs: { project_id: 'project', category_id: 'category' } },
   review_note: { nat: 'period' }, setting: { pk: ['key'] }
 }
 const NAMES = Object.keys(TABLES), RANGE = 2 ** 32

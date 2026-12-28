@@ -1,12 +1,16 @@
 import { getDb, tx } from './db'
 import { all, get, Lookup, lookupId, lookupTable, nextColor, nowIso, Row, run, putTags } from './rows'
 import { dayShares, recomputeDay, refreshEntry } from './credit'
+import { addDays } from '../core/tasks'
+import { listGoals } from './plan'
 import { localDate, presentMinutes, coverage, weekStart, median, minutesOfDay, secondsBetween, splitAtMidnight } from '../core/time'
 
 export * from './tasks'
+export * from './plan'
+export * from './library'
 
 /** Target minutes per day; falls back to 8h if the setting is blank/invalid/<=0. */
-function targetMinutes(): number {
+export function targetMinutes(): number {
   const h = Number(get("SELECT value FROM setting WHERE key='target_hours_per_day'")?.value)
   return (Number.isFinite(h) && h > 0 && h <= 24 ? h : 8) * 60
 }
@@ -28,7 +32,8 @@ export function lists() {
   return {
     projects: all('SELECT id,name,client,color FROM project WHERE is_archived=0 ORDER BY name'),
     categories: all('SELECT id,name,color FROM category WHERE is_archived=0 ORDER BY name'),
-    sources: all('SELECT id,name FROM source WHERE is_archived=0 ORDER BY name')
+    sources: all('SELECT id,name,url_pattern FROM source WHERE is_archived=0 ORDER BY name'),
+    tags: all('SELECT id,name FROM tag ORDER BY name COLLATE NOCASE')
   }
 }
 export function addLookup(table: Lookup, name: string) { lookupId(lookupTable(table), name); return lists() }
@@ -169,7 +174,7 @@ const elapsedSec = (startIso: string) => secondsBetween(startIso, nowIso())
 
 export function day(date: string) {
   const d = get('SELECT * FROM work_day WHERE local_date=?', date)
-  const entries = decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
+  const entries = decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source, s.url_pattern source_url,
         (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
       FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id
       LEFT JOIN source s ON s.id=e.source_id
@@ -324,6 +329,27 @@ export function entrySessions(id: number) {
   const ms = e.series_id ? all('SELECT id FROM entry WHERE series_id=? AND deleted_at IS NULL', e.series_id) : [{ id }]
   const ph = ms.map(() => '?').join(',')
   return all(`SELECT s.id, s.entry_id, e.local_date, s.start_at, s.end_at, s.seconds FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.entry_id IN (${ph}) ORDER BY s.start_at`, ...ms.map(m => m.id))
+}
+
+/** Drag a block on the calendar: a new start and end for one session. A running one keeps running (only its start changes). Returns the session's id, or null when it was rebuilt. */
+export function moveSession(spanId: number, startAt: string, endAt: string | null): number | null {
+  const s = get('SELECT * FROM entry_span WHERE id=?', spanId), e = s && get('SELECT * FROM entry WHERE id=? AND deleted_at IS NULL', s.entry_id); if (!s || !e) throw new Error('This work no longer exists')
+  const a = new Date(startAt), b = s.end_at ? new Date(endAt ?? NaN) : new Date(); if (Number.isNaN(+a) || Number.isNaN(+b)) throw new Error('Bad time')
+  if (+a > Date.now()) throw new Error('Work that is done cannot be in the future. Add it to your plan instead.')
+  if (+b <= +a) throw new Error('A session must end after it starts'); if (splitAtMidnight(a.toISOString(), b.toISOString()).length > 1) throw new Error('Keep it within one day, or edit the entry to go past midnight')
+  const date = localDate(a), start = a.toISOString(), end = s.end_at ? b.toISOString() : null
+  return tx(() => {
+    const own = all('SELECT x.id, x.start_at, x.end_at FROM entry_span x JOIN entry m ON m.id=x.entry_id WHERE m.deleted_at IS NULL AND (m.id=? OR m.series_id=?)', e.id, e.series_id)
+    if (own.some(x => x.id !== spanId && Date.parse(x.start_at) < +b && (x.end_at ? Date.parse(x.end_at) : Date.now()) > +a)) throw new Error('This work already has another session at that time')
+    if (date !== e.local_date && own.length > 1) {      // one day of a longer piece of work: let saveEntry sort the sessions into days
+      const n = get('SELECT p.name project, c.name category, s.name source FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id LEFT JOIN source s ON s.id=e.source_id WHERE e.id=?', e.id)!
+      saveEntry({ ...e, ...n, id: e.id, title: e.title, is_achievement: !!e.is_achievement, is_background: !!e.is_background, sessions: own.map(x => (x.id === spanId ? { start_at: start, end_at: end } : x)) as SessionIn[],
+        tags: all('SELECT g.name n FROM entry_tag x JOIN tag g ON g.id=x.tag_id WHERE x.entry_id=?', e.id).map(r => r.n) }); return null
+    }
+    if (date !== e.local_date) run('UPDATE entry SET local_date=?, work_day_id=? WHERE id=?', date, ensureDay(date).id, e.id)
+    run('UPDATE entry_span SET start_at=?, end_at=?, seconds=? WHERE id=?', start, end, end ? secondsBetween(start, end) : 0, spanId)
+    recompute(e.id); if (date !== e.local_date) recomputeDay(getDb(), e.local_date); return spanId
+  })
 }
 
 const dateOf = (id: number): string => get('SELECT local_date d FROM entry WHERE id=?', id)?.d ?? localDate()
@@ -590,7 +616,7 @@ export function setDayTimes(date: string, checkin: string | null, checkout: stri
 }
 
 // ---------- browse ----------
-export interface Filter { from?: string; to?: string; project?: string; category?: string; source?: string; starred?: boolean; q?: string; trash?: boolean; limit?: number }
+export interface Filter { from?: string; to?: string; project?: string; category?: string; source?: string; tag?: string; starred?: boolean; q?: string; trash?: boolean; limit?: number }
 export function listEntries(f: Filter = {}) {
   const w: string[] = [f.trash ? 'e.deleted_at IS NOT NULL' : 'e.deleted_at IS NULL']; const p: any[] = []
   if (f.from) { w.push('e.local_date >= ?'); p.push(f.from) }
@@ -598,12 +624,13 @@ export function listEntries(f: Filter = {}) {
   if (f.project) { w.push('p.name = ?'); p.push(f.project) }
   if (f.category) { w.push('c.name = ?'); p.push(f.category) }
   if (f.source) { w.push('s.name = ?'); p.push(f.source) }
+  if (f.tag) { w.push('e.id IN (SELECT x.entry_id FROM entry_tag x JOIN tag g ON g.id=x.tag_id WHERE g.name=?)'); p.push(f.tag) }
   if (f.starred) w.push('e.is_achievement = 1')
   if (f.q?.trim()) {
     w.push('e.id IN (SELECT rowid FROM entry_fts WHERE entry_fts MATCH ?)')
     p.push(f.q.trim().split(/\s+/).map(t => `"${t.replace(/"/g, '')}"*`).join(' '))
   }
-  return decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source,
+  return decorate(all(`SELECT e.*, p.name project, p.color project_color, c.name category, s.name source, s.url_pattern source_url,
       (SELECT group_concat(t.name, ',') FROM entry_tag et JOIN tag t ON t.id=et.tag_id WHERE et.entry_id=e.id) tags
     FROM entry e LEFT JOIN project p ON p.id=e.project_id LEFT JOIN category c ON c.id=e.category_id LEFT JOIN source s ON s.id=e.source_id
     WHERE ${w.join(' AND ')} ORDER BY e.local_date DESC, COALESCE(e.start_at,e.created_at) DESC LIMIT ?`, ...p, f.limit ?? 500))
@@ -658,6 +685,22 @@ export function insights(from: string, to: string) {
     missingDays: missingDays(from, to)
   }
 }
+
+/** The extra views of Insights: tags, projects per day, and when in the week the work happens. */
+export function insightsMore(from: string, to: string) {
+  const heat = Array.from({ length: 7 }, () => Array(24).fill(0) as number[])
+  for (const s of all('SELECT s.start_at, s.end_at FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE e.deleted_at IS NULL AND s.is_background=0 AND s.end_at IS NOT NULL AND e.local_date BETWEEN ? AND ?', from, to)) {
+    let a = Date.parse(s.start_at); const z = Date.parse(s.end_at)
+    while (a < z) { const d = new Date(a), next = Math.min(z, +new Date(d.getFullYear(), d.getMonth(), d.getDate(), d.getHours() + 1)); heat[(d.getDay() + 6) % 7][d.getHours()] += (next - a) / 60000; a = next > a ? next : z }
+  }
+  const t = localDate(), w0 = weekStart(t), sum = (a: string, b: string) => Number(get('SELECT COALESCE(SUM(minutes),0) m FROM entry WHERE deleted_at IS NULL AND is_background=0 AND local_date BETWEEN ? AND ?', a, b)!.m)
+  const run = get('SELECT s.start_at a FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND s.is_background=0 AND e.deleted_at IS NULL AND e.local_date=?', t)
+  return { heat, week: { now: sum(w0, t) + (run ? secondsBetween(run.a, nowIso()) / 60 : 0), last: sum(addDays(w0, -7), addDays(w0, -1)), target: targetMinutes() * String(get("SELECT value FROM setting WHERE key='workdays'")?.value ?? '1,2,3,4,5').split(',').filter(Boolean).length },
+    tasksDone: Number(get('SELECT COUNT(*) n FROM task WHERE deleted_at IS NULL AND is_personal=0 AND completed_at IS NOT NULL AND completed_at BETWEEN ? AND ?', dayStartIso(from), dayStartIso(addDays(to, 1)))!.n),
+    byTag: all(`SELECT g.name name, SUM(e.minutes) minutes, COUNT(*) n FROM entry e JOIN entry_tag x ON x.entry_id=e.id JOIN tag g ON g.id=x.tag_id WHERE e.deleted_at IS NULL AND e.is_background=0 AND e.local_date BETWEEN ? AND ? GROUP BY g.id ORDER BY minutes DESC`, from, to),
+    daily: all(`SELECT e.local_date date, COALESCE(p.name,'No project') project, p.color color, SUM(e.minutes) minutes FROM entry e LEFT JOIN project p ON p.id=e.project_id WHERE e.deleted_at IS NULL AND e.is_background=0 AND e.local_date BETWEEN ? AND ? GROUP BY e.local_date, p.id HAVING SUM(e.minutes)>0 ORDER BY e.local_date`, from, to) }
+}
+const dayStartIso = (d: string) => new Date(d + 'T00:00').toISOString()
 
 /** Week grid: rows = projects, columns = 7 days starting at `start` (a Monday). */
 export function weekGrid(start: string) {
@@ -720,7 +763,24 @@ export const getReview = (period: string) => get('SELECT * FROM review_note WHER
 export const listReviews = () => all('SELECT * FROM review_note ORDER BY period DESC')
 
 // ---------- reports ----------
-export function reportMarkdown(from: string, to: string): string {
+export interface ReportOptions { project?: string | null; entries?: boolean }
+/** Everything a report or a weekly review shows about a period. */
+export function reportData(from: string, to: string, o: ReportOptions = {}) {
+  const pr = o.project || null, W = "e.deleted_at IS NULL AND e.is_background=0 AND e.local_date BETWEEN ? AND ? AND (? IS NULL OR p.name=?)", A = [from, to, pr, pr], J = 'FROM entry e LEFT JOIN project p ON p.id=e.project_id'
+  const days = all(`SELECT e.local_date date, SUM(e.minutes) minutes ${J} WHERE ${W} GROUP BY e.local_date HAVING SUM(e.minutes)>0 ORDER BY e.local_date`, ...A), total = days.reduce((s, d) => s + d.minutes, 0)
+  const weeks = new Map<string, number>(); for (let w = weekStart(from); w <= to; w = addDays(w, 7)) weeks.set(w, 0); for (const d of days) weeks.set(weekStart(d.date), (weeks.get(weekStart(d.date)) ?? 0) + d.minutes)
+  const projects = all(`SELECT p.id id, COALESCE(p.name,'No project') name, p.color color, p.client client, SUM(e.minutes) minutes, COUNT(*) n ${J} WHERE ${W} GROUP BY p.id ORDER BY minutes DESC`, ...A).map((p): Row => ({ ...p,
+    work: all(`SELECT e.title title, SUM(e.minutes) minutes ${J} WHERE ${W} AND e.project_id IS ? GROUP BY lower(trim(e.title)) ORDER BY minutes DESC LIMIT 5`, ...A, p.id) }))
+  const full = listEntries({ from, to, project: pr ?? undefined, limit: 100000 }).reverse(), line = (e: Row) => ({ id: e.id, date: e.local_date, title: e.title, impact: e.impact, details: e.details, project: e.project, color: e.project_color })
+  const once = (xs: Row[]) => { const seen = new Set(); return xs.filter(e => { const k = e.series_id ?? e.id; return seen.has(k) ? false : !!seen.add(k) }) }      // work spread over days is one result
+  return { from, to, project: pr, totalMin: total, days, targetMin: targetMinutes(), weeks: [...weeks].map(([start, minutes]) => ({ start, minutes })), projects,
+    categories: all(`SELECT COALESCE(c.name,'No category') name, SUM(e.minutes) minutes, COUNT(*) n ${J} LEFT JOIN category c ON c.id=e.category_id WHERE ${W} GROUP BY c.id ORDER BY minutes DESC`, ...A),
+    achievements: once(full.filter(e => e.is_achievement)).map(line), outcomes: once(full.filter(e => e.impact && !e.is_achievement)).map(line),
+    tasks: all(`SELECT t.id, t.title, t.completed_at, p.name project, p.color color FROM task t LEFT JOIN project p ON p.id=t.project_id WHERE t.deleted_at IS NULL AND t.is_personal=0 AND t.assignee IS NULL AND t.completed_at>=? AND t.completed_at<? AND (? IS NULL OR p.name=?) ORDER BY t.completed_at`, dayStartIso(from), dayStartIso(addDays(to, 1)), pr, pr).map((t): Row => ({ ...t, date: localDate(new Date(t.completed_at)) })),
+    goals: listGoals(+to.slice(0, 4)), entries: o.entries ? full.filter(e => !e.is_background).map(e => ({ ...line(e), minutes: e.minutes, category: e.category, ref: e.external_ref, start: e.start_at, end: e.end_at })) : [] }
+}
+export function reportMarkdown(from: string, to: string, project?: string): string {
+  if (project) return projectMarkdown(from, to, project)
   const ins = insights(from, to); const h = (m: number | null) => m == null ? '-' : (m / 60).toFixed(1) + ' h'
   const L: string[] = [`# Work summary ${from} to ${to}`, '',
     `- Days counted: **${ins.daysCounted}**${ins.estimatedDays ? ` (${ins.estimatedDays} estimated from logged time, no check-out)` : ''}`, `- Average present: **${h(ins.avgPresentPerDayMin)}/day**, **${h(ins.avgPresentPerWeekMin)}/week**`,
@@ -732,13 +792,20 @@ export function reportMarkdown(from: string, to: string): string {
   L.push('## Achievements', '', ...(ach.length ? ach.map(e => `- **${e.local_date}** [${e.project ?? '-'}] ${e.title}${e.impact ? ` — _${e.impact}_` : ''}`) : ['_None starred._']), '')
   const imp = listEntries({ from, to, limit: 5000 }).filter(e => e.impact && !e.is_achievement).reverse()
   if (imp.length) L.push('## Other outcomes', '', ...imp.map(e => `- ${e.local_date} ${e.title} — ${e.impact}`), '')
+  const tasks = reportData(from, to).tasks; if (tasks.length) L.push('## Finished tasks', '', ...tasks.map(t => `- ${t.date} ${t.title}${t.project ? ` [${t.project}]` : ''}`), '')
+  const goals = listGoals(+to.slice(0, 4)); if (goals.length) L.push(`## Goals ${to.slice(0, 4)}`, '', ...goals.map(g => `- ${g.title}: ${Math.round(g.part * 100)}%`), '')
   return L.join('\n')
 }
+function projectMarkdown(from: string, to: string, project: string) {
+  const r = reportData(from, to, { project }), h = (m: number) => (m / 60).toFixed(1) + ' h'
+  return [`# ${project}, ${from} to ${to}`, '', `- Total logged: **${h(r.totalMin)}** on ${r.days.length} days`, '', '## Work', '', ...(r.projects[0]?.work ?? []).map((w: Row) => `- ${w.title}: ${h(w.minutes)}`), '',
+    ...([['Achievements', r.achievements], ['Other outcomes', r.outcomes], ['Finished tasks', r.tasks]] as [string, Row[]][]).flatMap(([t, xs]) => (xs.length ? [`## ${t}`, '', ...xs.map(x => `- ${x.date} ${x.title}${x.impact ? ` — ${x.impact}` : ''}`), ''] : []))].join('\n')
+}
 
-export function entriesCsv(from: string, to: string): string {
+export function entriesCsv(from: string, to: string, project?: string): string {
   // text that starts with = + - @ (or tab / CR) would run as a formula when the CSV is opened in Excel: prefix an apostrophe
   const q = (v: any) => { let t = String(v ?? ''); if (/^[=+\-@\t\r]/.test(t) && !/^-?\d+(\.\d+)?$/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"` }
-  const rows = listEntries({ from, to, limit: 100000 }).reverse()
+  const rows = listEntries({ from, to, project, limit: 100000 }).reverse()
   return ['date,hours,source,project,category,title,details,impact,starred,ref,background',
     ...rows.map(e => [e.local_date, (e.minutes / 60).toFixed(2), e.source, e.project, e.category, e.title, e.details, e.impact, e.is_achievement, e.external_ref, e.is_background].map(q).join(','))].join('\n')
 }

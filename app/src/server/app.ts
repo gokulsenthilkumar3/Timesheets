@@ -25,7 +25,7 @@ export interface Options {
 }
 /** Only these may send more than 2 MB. */
 const LARGE = new Set(['addTaskFile', 'importTasks'])
-const INTERNAL = new Set(['isRealDate', 'purgeTrash', 'hasWork'])
+const INTERNAL = new Set(['isRealDate', 'purgeTrash', 'hasWork', 'targetMinutes'])
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' }
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 

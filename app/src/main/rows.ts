@@ -7,7 +7,7 @@ export const nowIso = () => new Date().toISOString()
 export const all = (sql: string, ...p: any[]) => getDb().prepare(sql).all(...p) as Row[]
 export const get = (sql: string, ...p: any[]) => getDb().prepare(sql).get(...p) as Row | undefined
 /** Tables whose rows are exchanged between devices: their ids come from the range of the device that makes them (sync.ts). */
-const NUMBERED = /^(INSERT (?:OR IGNORE )?INTO (project|category|source|tag|task_status|work_day|day_break|task|subtask|task_comment|task_file|entry|entry_span|review_note)\()([^)]*\)\s*(?:VALUES \(|SELECT ))/
+const NUMBERED = /^(INSERT (?:OR IGNORE )?INTO (project|category|source|tag|task_status|work_day|day_break|task|subtask|task_comment|task_file|entry|entry_span|review_note|plan_block|goal)\()([^)]*\)\s*(?:VALUES \(|SELECT ))/
 function nextId(table: string): number {
   const s = Object.fromEntries(getDb().prepare("SELECT key,value FROM sync_state WHERE key IN ('device','seq')").all().map((r: any) => [r.key, r.value])); const lo = s.device * 2 ** 32
   const id = Math.max(lo + s.seq, (getDb().prepare(`SELECT MAX(id) m FROM ${table} WHERE id>? AND id<?`).get(lo, lo + 2 ** 32) as any).m ?? 0) + 1
