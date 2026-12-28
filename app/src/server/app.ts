@@ -21,6 +21,8 @@ export interface Options {
   /** the header in which the proxy reports the visitor's address (it must overwrite what visitors send) */
   ipHeader?: string
 }
+/** Only these may send more than 2 MB. */
+const LARGE = new Set(['addTaskFile', 'importTasks'])
 const INTERNAL = new Set(['isRealDate', 'purgeTrash'])
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' }
 const CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
@@ -82,7 +84,8 @@ export function createApp(o: Options): { server: Server; close: () => Promise<vo
       const from = req.headers.origin; if (from && new URL(from).host !== req.headers.host) throw new HttpError(403, 'Wrong origin')
       if (!/^application\/(json|octet-stream)\b/.test(req.headers['content-type'] ?? '')) throw new HttpError(415, 'Wrong content type')
     }
-    const input = async () => { try { const v = JSON.parse((await body(req, 2_000_000)).toString('utf8')); if (v && typeof v === 'object') return v } catch (e) { if (e instanceof HttpError) throw e } throw new HttpError(400, 'Bad request') }
+    let size = 0      // of the last request read by input()
+    const input = async (max = 2_000_000) => { try { const raw = await body(req, max); size = raw.length; const v = JSON.parse(raw.toString('utf8')); if (v && typeof v === 'object') return v } catch (e) { if (e instanceof HttpError) throw e } throw new HttpError(400, 'Bad request') }
     const enter = (u: User) => json({ user: { email: u.email, timezone: u.timezone } }, 200, { 'set-cookie': cookie(accounts.open(u.id, String(req.headers['user-agent'] ?? '')), 30 * 86400) })
     const route = `${req.method} ${path}`
 
@@ -105,8 +108,9 @@ export function createApp(o: Options): { server: Server; close: () => Promise<vo
     const u = s.user, client = String(req.headers['x-client'] ?? '')
 
     if (route === 'POST /api/call') {
-      const { name, args = [] } = await input()
+      const { name, args = [] } = await input(8_000_000)
       if (typeof name !== 'string' || !Array.isArray(args) || INTERNAL.has(name) || !Object.hasOwn(api, name) || typeof (api as any)[name] !== 'function') throw new HttpError(404, 'Unknown request')
+      if (size > 2_000_000 && !LARGE.has(name)) throw new HttpError(413, 'Too large')
       const write = !isReadCall(name); let r: unknown
       try { r = store.run(u, () => (api as any)[name](...args), write) } catch (e: any) { throw new HttpError(400, String(e?.message ?? e)) }
       json({ result: r ?? null }); if (write) changed(u.id, client); return

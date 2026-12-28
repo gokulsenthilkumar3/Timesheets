@@ -3,6 +3,7 @@ vi.mock('electron', () => ({ app: { getPath: () => '.' } }))
 import * as api from './main/api'
 import { closeDb, getDb, openDb } from './main/db'
 import { collectDue } from './main/due'
+import { guessMapping, guessOrder, parseCsv, readDate, toTasks } from './core/taskCsv'
 import { bucketDate, dueBucket, nextDue, parseDue, parseQuick } from './core/tasks'
 
 const T = '2026-12-28'      // a Monday
@@ -82,6 +83,28 @@ describe('tasks', () => {
     api.saveTaskStatuses([...s.filter(x => x.name !== 'Waiting').map(x => (x.name === 'Done' ? { ...x, name: 'Closed' } : x)), { name: 'Archive', color: '#112233', kind: 'done' }])
     expect(one(t.id).status_id).toBe(st('To do')); expect(api.listTasks().statuses.map(x => x.name)).toEqual(['To do', 'In progress', 'Closed', 'Archive'])
     expect(() => api.saveTaskStatuses(s.filter(x => x.kind !== 'done'))).toThrow('Keep')
+  })
+  it('changes many tasks at once, or none when one of them fails', () => {
+    const ids = ['a', 'b'].map(x => api.saveTask({ title: x, tags: [x] }).id); api.saveTasks(ids, { priority: 3, project: 'P' }, ['x']); expect(ids.map(i => [one(i).priority, one(i).project, one(i).tags])).toEqual([[3, 'P', ['a', 'x']], [3, 'P', ['b', 'x']]])
+    expect(() => api.saveTasks([ids[0], 999], { priority: 1 })).toThrow('not found'); expect(one(ids[0]).priority).toBe(3); api.deleteTasks(ids); expect(api.listTasks().tasks).toHaveLength(0); api.restoreTasks(ids); expect(api.listTasks().tasks).toHaveLength(2)
+  })
+  it('comments and files: stored whole, limited in size, gone with the task', () => {
+    const t = api.saveTask({ title: 'x' }); const c = api.saveComment(t.id, ' first ').comments[0]; api.saveComment(t.id, 'changed', c.id); expect(api.listTaskExtras(t.id).comments).toMatchObject([{ body: 'changed' }]); expect(() => api.saveComment(t.id, '  ')).toThrow()
+    const bytes = Buffer.from([0, 255, 10, 13, 128]); const f = api.addTaskFile(t.id, '..\\a/b?.png', bytes.toString('base64')).files[0]; expect(f).toMatchObject({ name: '.._a_b_.png', size: 5 }); expect(Buffer.from(api.getTaskFile(f.id).data, 'base64').equals(bytes)).toBe(true)
+    expect(() => api.addTaskFile(t.id, 'big', Buffer.alloc(5_000_001).toString('base64'))).toThrow('5 MB'); expect(one(t.id)).toMatchObject({ comments: 1, files: 1 })
+    const big = Buffer.alloc(5_000_000).toString('base64'); for (let i = 0; i < 7; i++) api.addTaskFile(t.id, 'f', big); expect(() => api.addTaskFile(t.id, 'f', big)).toThrow('40 MB')
+    api.deleteTask(t.id); at('2027-03-01T09:00:00'); api.purgeTrash(30); expect(getDb().prepare('SELECT (SELECT COUNT(*) FROM task_file) f, (SELECT COUNT(*) FROM task_comment) c').get()).toEqual({ f: 0, c: 0 })
+  })
+  it('imports a task list from another app, once', () => {
+    const csv = '\uFEFFTask Name,Description,Status,Priority,Due Date,Group,Tags,Assignee,Created By,Parent Task\r\n"Fix ""login"", now","line 1\nline 2",In Progress,High,28/12/2026 05:30 PM,Tracker,"qa, ui",Gokul,Ravi,\r\nwrite test,,Completed,,,,,,,"Fix ""login"", now"\r\nOld one,,Completed,Low,13/11/2026,,,Priya,Gokul,\r\nBad date,,Open,,45/45/2026,,,,,\r\n'
+    const rows = parseCsv(csv), map = guessMapping(rows[0]); expect(Object.keys(map)).toHaveLength(10); expect(guessOrder(rows.slice(1).map(r => r[4]))).toBe('dmy')
+    const r = toTasks(rows.slice(1), map, 'dmy', 'gokul'); expect(r.badDates).toBe(1); expect(r.tasks).toHaveLength(3)
+    expect(api.importTasks(r.tasks)).toEqual({ added: 3, skipped: 0 }); expect(api.importTasks(r.tasks)).toEqual({ added: 0, skipped: 3 }); const l = api.listTasks().tasks; expect(l.map(t => t.title)).toEqual(['Fix "login", now', 'Old one', 'Bad date'])
+    expect(l[0]).toMatchObject({ status_id: st('In progress'), priority: 3, due_date: T, due_time: '17:30', project: 'Tracker', tags: ['qa', 'ui'], assignee: null, created_by: 'Ravi', notes: 'line 1\nline 2', sub_total: 1, sub_done: 1 }); expect(l[1]).toMatchObject({ assignee: 'Priya', created_by: null }); expect(l[1].completed_at).toBeTruthy()
+  })
+  it('reads the usual ways to write a date', () => {
+    for (const x of ['2026-12-28', '28/12/2026', '28-Dec-2026', 'Dec 28, 2026', '28 December 2026 00:00', '28.12.26']) expect(readDate(x, 'dmy'), x).toEqual({ date: T, time: undefined })
+    expect(readDate('12/28/2026 9:05 am', 'mdy')).toEqual({ date: T, time: '09:05' }); expect(readDate('28/12/2026', 'mdy')).toBeNull(); expect(guessOrder(['1/2/2026'])).toBeNull(); expect(guessOrder(['1/22/2026'])).toBe('mdy'); expect(parseCsv('a;b\n"x;y";2')).toEqual([['a', 'b'], ['x;y', '2']])
   })
   it('delete, restore, old finished tasks and the 30-day trash', () => {
     const t = api.saveTask({ title: 'x' }); const e = api.saveEntry({ title: 'x', minutes: 10, task_id: t.id }); api.deleteTask(t.id); expect(one(t.id)).toBeUndefined(); expect(one(t.id, 'trash')).toBeTruthy(); api.restoreTask(t.id)

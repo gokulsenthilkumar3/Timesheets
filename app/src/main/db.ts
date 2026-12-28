@@ -4,10 +4,11 @@ import schema from '../../../docs/schema.sql?raw'
 import schemaV2 from '../../../docs/schema-v2.sql?raw'
 import schemaV3 from '../../../docs/schema-v3.sql?raw'
 import schemaV4 from '../../../docs/schema-v4.sql?raw'
+import schemaV5 from '../../../docs/schema-v5.sql?raw'
 import { recomputeDay } from './credit'
 
 let db: DatabaseSync | null = null
-export const SCHEMA_VERSION = 4
+export const SCHEMA_VERSION = 5
 
 /** Open (and migrate) the DB and make it the current one. `file` can be ':memory:' for tests. */
 export function openDb(file: string): DatabaseSync { return (db = connect(file)) }
@@ -26,9 +27,9 @@ export function connect(file: string): DatabaseSync {
   const ver = () => (d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
   if (ver() > SCHEMA_VERSION) { d.close(); throw new Error('This data was saved by a newer version of Timesheets. Please update the app.') }
   if (ver() === 0) d.exec(schema)                      // v1 baseline
-  if (ver() < SCHEMA_VERSION) {                        // v2: sessions, series, break labels; v3: pins, background tasks, shared time; v4: tasks
+  if (ver() < SCHEMA_VERSION) {                        // v2: sessions, series, break labels; v3: pins, background tasks, shared time; v4: tasks; v5: comments and files
     // Existing data: keep a safety copy of the old file first (checkpoint so the copy holds everything).
-    if (file !== ':memory:' && existsSync(file) && (d.prepare('SELECT COUNT(*) c FROM entry').get() as { c: number }).c > 0) {
+    if (file !== ':memory:' && existsSync(file) && ['entry', ...(ver() >= 4 ? ['task'] : [])].some(t => (d.prepare(`SELECT COUNT(*) c FROM ${t}`).get() as { c: number }).c > 0)) {
       d.exec('PRAGMA wal_checkpoint(TRUNCATE)'); copyFileSync(file, `${file}.v${ver()}.bak`)
     }
     d.exec('BEGIN')
@@ -36,6 +37,7 @@ export function connect(file: string): DatabaseSync {
       if (ver() < 2) d.exec(schemaV2)
       if (ver() < 3) { d.exec(schemaV3); for (const r of d.prepare('SELECT DISTINCT local_date d FROM entry').all() as { d: string }[]) recomputeDay(d, r.d) }   // older overlaps were counted twice
       if (ver() < 4) d.exec(schemaV4)
+      if (ver() < 5) d.exec(schemaV5)
       d.exec('COMMIT')
     } catch (e) { d.exec('ROLLBACK'); throw e }
   }

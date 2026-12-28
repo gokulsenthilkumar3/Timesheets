@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { durToInput, fmtDur, parseDurationSec } from '../../core/time'
-import { call, fmtDate, useData } from './hooks'
+import { call, clock, fmtDate, useData } from './hooks'
 import { DirtyCtx, Icon, Modal, TimeInput, TOUCH, useToast } from './ui'
 
 export const PRIORITIES: [number, string, string][] = [[3, 'High', 'var(--bad)'], [2, 'Medium', 'var(--warn)'], [1, 'Low', 'var(--acc)'], [0, 'No priority', 'var(--mute)']]
@@ -23,7 +23,7 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
   const [subs, setSubs] = useState<Sub[]>(() => (t.subtasks ?? []).map((s: any) => ({ key: ++subKey, title: s.title, is_done: !!s.is_done }))); const [sub, setSub] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v })); const input = (k: keyof typeof f) => ({ value: f[k] as string, onChange: (e: any) => set(k, e.target.value) })
   useEffect(() => { if (!TOUCH) first.current?.focus() }, [])
-  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([f, subs, sub]); const base = useRef(snap); useEffect(() => { setDirty(snap !== base.current) }, [snap])
+  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([f, subs, sub]); const base = useRef(snap); const [typing, setTyping] = useState(false); useEffect(() => { setDirty(typing || snap !== base.current) }, [snap, typing])
   const addSub = () => { if (sub.trim()) { setSubs(s => [...s, { key: ++subKey, title: sub.trim(), is_done: false }]); setSub('') } }
   async function save() {
     if (busy) return; setErr('')
@@ -61,6 +61,7 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
         <input aria-label="Subtask" className={s.is_done ? 'struck' : ''} value={s.title} onChange={e => setSubs(x => x.map(y => (y.key === s.key ? { ...y, title: e.target.value } : y)))} />
         <button type="button" className="iconbtn danger" aria-label={`Remove ${s.title}`} onClick={() => setSubs(x => x.filter(y => y.key !== s.key))}><Icon name="x" size={14} /></button></div>)}
       <div className="subrow add"><Icon name="plus" /><input aria-label="Add a subtask" placeholder="Add a subtask and press Enter" value={sub} onChange={e => setSub(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.ctrlKey && sub.trim()) { e.preventDefault(); addSub() } }} /></div></fieldset>
+    {t.id ? <TaskExtras id={t.id} onTyping={setTyping} /> : <p className="mute small">Files and comments can be added once the task is saved.</p>}
     <div className="row"><label className="inline"><input type="checkbox" checked={f.my_day} onChange={e => set('my_day', e.target.checked)} /><Icon name="sun" size={14} /> My day</label>
       <label className="inline" title="Not part of your work: no timer, never in your hours or reports"><input type="checkbox" checked={f.is_personal} onChange={e => set('is_personal', e.target.checked)} /><Icon name="lock" size={14} /> Personal (stays out of work hours)</label></div>
     {t.id && !f.is_personal && <p className="mute small">{spent ? <><b>{fmtDur(spent)}</b> logged{t.estimate_min ? ` of ${fmtDur(t.estimate_min * 60)} estimated` : ''}: {t.time.slice(0, 5).map((x: any) => `${fmtDate(x.local_date)} ${fmtDur(x.seconds)}`).join(' · ')}{t.time.length > 5 && ' …'}</> : 'No time logged on this task yet.'}</p>}
@@ -69,6 +70,29 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
       {t.id && onLog && !f.is_personal && <button type="button" className="btn" onClick={() => onLog(t)}><Icon name="clock" /> Log time</button>}
       {t.id && <button type="button" className="btn bad right" onClick={del}><Icon name="trash" /> Delete</button>}</div>
   </form>
+}
+
+const kb = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 1000)} KB` : `${(n / 1e6).toFixed(1)} MB`)
+const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })} ${clock(iso)}` }
+const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(new Error('The file could not be read')); r.readAsDataURL(f) })
+
+/** Comments and files of a saved task. They are stored at once, not with the Save button. */
+export function TaskExtras({ id, onTyping }: { id: number; onTyping: (typing: boolean) => void }) {
+  const [x, reload] = useData<{ comments: any[]; files: any[] }>('listTaskExtras', id); const toast = useToast(); const [msg, setMsg] = useState(''); const [edit, setEdit] = useState<{ id: number; body: string } | null>(null); const [busy, setBusy] = useState(false); const [over, setOver] = useState(false); const pick = useRef<HTMLInputElement>(null)
+  const typed = !!msg.trim() || !!edit; useEffect(() => { onTyping(typed) }, [typed])
+  const bad = (e: any) => toast(errText(e), { kind: 'bad' })
+  const add = async (files: Iterable<File>) => { setBusy(true); try { for (const f of files) { if (f.size > 5e6) throw new Error(`${f.name} is larger than 5 MB`); await call('addTaskFile', id, f.name, await toBase64(f)) } } catch (e) { bad(e) } finally { setBusy(false); reload() } }
+  const open = async (f: any) => { try { const r = await call('getTaskFile', f.id); const bin = Uint8Array.from(atob(r.data), c => c.charCodeAt(0)); const u = URL.createObjectURL(new Blob([bin], { type: 'application/octet-stream' })); const a = document.createElement('a'); a.href = u; a.download = r.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60_000) } catch (e) { bad(e) } }
+  const send = () => { if (msg.trim()) call('saveComment', id, msg).then(() => { setMsg(''); reload() }).catch(bad) }
+  if (!x) return null
+  return <><fieldset className={'subs' + (over ? ' over' : '')} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); if (e.dataTransfer.files.length) add([...e.dataTransfer.files]) }}><legend>Files{x.files.length > 0 && ` (${x.files.length})`}</legend>
+    {x.files.map(f => <div className="frow" key={f.id}><Icon name="file" size={14} /><button type="button" className="link" onClick={() => open(f)}><span className="sr">Download </span>{f.name}</button><span className="mute small">{kb(f.size)}</span><button type="button" className="iconbtn danger" aria-label={`Remove file ${f.name}`} onClick={() => { if (confirm(`Remove ${f.name}? This cannot be undone.`)) call('deleteTaskFile', f.id).then(reload).catch(bad) }}><Icon name="x" size={14} /></button></div>)}
+    <input ref={pick} type="file" multiple hidden aria-label="Choose files" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; if (l.length) add(l) }} />
+    <div className="row"><button type="button" className="btn" disabled={busy} onClick={() => pick.current?.click()}><Icon name="plus" /> {busy ? 'Adding…' : 'Add files'}</button><span className="mute small">or drop them here, up to 5 MB each</span></div></fieldset>
+    <fieldset className="subs"><legend>Comments{x.comments.length > 0 && ` (${x.comments.length})`}</legend>
+      {x.comments.map(c => <div className="crow" key={c.id}><div className="mute small row"><span>{when(c.created_at)}{c.edited_at && ' · edited'}</span><span className="right"><button type="button" className="iconbtn" aria-label="Edit comment" onClick={() => setEdit({ id: c.id, body: c.body })}><Icon name="edit" size={13} /></button><button type="button" className="iconbtn danger" aria-label="Delete comment" onClick={() => call('deleteComment', c.id).then(() => { toast('Comment deleted', { undo: () => call('saveComment', id, c.body).then(reload) }); reload() }).catch(bad)}><Icon name="trash" size={13} /></button></span></div>
+        {edit?.id === c.id ? <div className="cedit"><textarea aria-label="Edit comment text" rows={2} autoFocus value={edit!.body} onChange={e => setEdit({ id: c.id, body: e.target.value })} /><button type="button" className="btn" onClick={() => call('saveComment', id, edit!.body, c.id).then(() => { setEdit(null); reload() }).catch(bad)}>Save</button><button type="button" className="btn ghost" onClick={() => setEdit(null)}>Cancel</button></div> : <div className="ctext">{c.body}</div>}</div>)}
+      <div className="cedit"><textarea aria-label="Write a comment" rows={2} placeholder="Write a comment" value={msg} onChange={e => setMsg(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopPropagation(); send() } }} /><button type="button" className="btn" disabled={!msg.trim()} onClick={send}>Comment</button></div></fieldset></>
 }
 
 const COLORS = ['#94a3b8', '#5aa2ff', '#f5b84b', '#3ecf8e', '#ff7a90', '#b48cff', '#4fd1c5', '#ff9f5a']

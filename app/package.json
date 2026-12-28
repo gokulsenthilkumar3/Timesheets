@@ -1,8 +1,8 @@
 {
   "name": "timesheets",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Private local timesheet with check-in/out and reminders",
+  "description": "Private timesheet with tasks, check-in/out and reminders",
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",

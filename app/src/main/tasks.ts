@@ -3,6 +3,7 @@ import { all, get, lookupId, nowIso, Row, run } from './rows'
 import { continueEntry, isRealDate, startTimer, stopEntry, today } from './api'
 import { atLocal, localDate, secondsBetween } from '../core/time'
 import { nextDue, Repeat } from '../core/tasks'
+import { ImportTask, isDoneName } from '../core/taskCsv'
 
 export interface TaskInput {
   id?: number; title?: string; notes?: string | null; status_id?: number; priority?: number; due_date?: string | null; due_time?: string | null; estimate_min?: number | null
@@ -21,7 +22,8 @@ export function listTasks(show: 'active' | 'done' | 'trash' = 'active') {
   const since = new Date(Date.now() - 14 * 864e5).toISOString()
   const where = show === 'trash' ? 't.deleted_at IS NOT NULL' : show === 'done' ? 't.deleted_at IS NULL AND t.completed_at IS NOT NULL' : 't.deleted_at IS NULL AND (t.completed_at IS NULL OR t.completed_at > ?)'
   const tasks = all(`SELECT t.*, p.name project, p.color project_color, c.name category,
-      (SELECT COUNT(*) FROM subtask s WHERE s.task_id=t.id) sub_total, (SELECT COUNT(*) FROM subtask s WHERE s.task_id=t.id AND s.is_done=1) sub_done
+      (SELECT COUNT(*) FROM subtask s WHERE s.task_id=t.id) sub_total, (SELECT COUNT(*) FROM subtask s WHERE s.task_id=t.id AND s.is_done=1) sub_done,
+      (SELECT COUNT(*) FROM task_comment m WHERE m.task_id=t.id) comments, (SELECT COUNT(*) FROM task_file f WHERE f.task_id=t.id) files
     FROM task t LEFT JOIN project p ON p.id=t.project_id LEFT JOIN category c ON c.id=t.category_id WHERE ${where} ORDER BY t.position, t.id`, ...(show === 'active' ? [since] : []))
   const tags = new Map<number, string[]>(); for (const r of all('SELECT tt.task_id id, g.name FROM task_tag tt JOIN tag g ON g.id=tt.tag_id ORDER BY g.name')) tags.set(r.id, [...(tags.get(r.id) ?? []), r.name])
   const spent = new Map(all('SELECT task_id id, SUM(seconds) s FROM entry WHERE task_id IS NOT NULL AND deleted_at IS NULL GROUP BY task_id').map(r => [r.id, r.s as number]))
@@ -166,5 +168,54 @@ export function saveTaskStatuses(list: { id?: number; name: string; color: strin
       run('UPDATE task SET status_id=? WHERE status_id=?', to.id, o.id); run('DELETE FROM task_status WHERE id=?', o.id)
     }
     return statuses()
+  })
+}
+
+// ---------- many tasks at once ----------
+const idList = (ids: number[]) => { if (!Array.isArray(ids) || !ids.length || ids.length > 5000) throw new Error('Choose at least one task'); return ids }
+/** Give several tasks the same change; add_tags keeps the tags they already have. All or nothing. */
+export function saveTasks(ids: number[], patch: Omit<TaskInput, 'id'>, addTags: string[] = []) {
+  return tx(() => { for (const id of idList(ids)) saveTask({ ...patch, id, ...(addTags.length ? { tags: [...getTask(id).tags, ...addTags] } : {}) }); return ids.length })
+}
+export function deleteTasks(ids: number[]) { return tx(() => { idList(ids).forEach(deleteTask); return ids.length }) }
+export function restoreTasks(ids: number[]) { return tx(() => { idList(ids).forEach(restoreTask); return ids.length }) }
+
+// ---------- comments and files ----------
+export const MAX_FILE = 5_000_000, MAX_ALL_FILES = 40_000_000      // the total keeps a full export small enough to upload again
+export function listTaskExtras(id: number) {
+  return { comments: all('SELECT * FROM task_comment WHERE task_id=? ORDER BY id', id), files: all('SELECT id,name,size,created_at FROM task_file WHERE task_id=? ORDER BY id', id) }
+}
+export function saveComment(taskId: number, body: string, id?: number) {
+  const b = text(body, 10000); if (!b) throw new Error('Write something first'); taskRow(taskId)
+  if (id) run('UPDATE task_comment SET body=?, edited_at=? WHERE id=? AND task_id=?', b, nowIso(), id, taskId); else run('INSERT INTO task_comment(task_id,body,created_at) VALUES (?,?,?)', taskId, b, nowIso())
+  return listTaskExtras(taskId)
+}
+export function deleteComment(id: number) { run('DELETE FROM task_comment WHERE id=?', id); return true }
+/** `data` is base64, because both the desktop bridge and the website send plain JSON values. */
+export function addTaskFile(taskId: number, name: string, data: string) {
+  taskRow(taskId); if (typeof data !== 'string' || data.length > MAX_FILE * 1.4) throw new Error('A file can be at most 5 MB')
+  const buf = Buffer.from(data, 'base64'); if (!buf.length) throw new Error('The file is empty'); if (buf.length > MAX_FILE) throw new Error('A file can be at most 5 MB')
+  if (Number(get('SELECT COALESCE(SUM(size),0) s FROM task_file')!.s) + buf.length > MAX_ALL_FILES) throw new Error('All files together can be at most 40 MB. Remove some first.')
+  const n = String(name ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().slice(-150) || 'file'
+  run('INSERT INTO task_file(task_id,name,size,data,created_at) VALUES (?,?,?,?,?)', taskId, n, buf.length, buf, nowIso()); return listTaskExtras(taskId)
+}
+export function getTaskFile(id: number) { const f = get('SELECT name,data FROM task_file WHERE id=?', id); if (!f) throw new Error('File not found'); return { name: f.name as string, data: Buffer.from(f.data).toString('base64') } }
+export function deleteTaskFile(id: number) { run('DELETE FROM task_file WHERE id=?', id); return true }
+
+// ---------- import ----------
+/** Store tasks read from another app's file. A task with the same title, project and due date is left out, so importing twice is harmless. */
+export function importTasks(list: ImportTask[]) {
+  if (!Array.isArray(list) || !list.length) throw new Error('There are no tasks to import'); if (list.length > 5000) throw new Error('At most 5000 tasks at a time')
+  return tx(() => {
+    const st = statuses(); let added = 0
+    const column = (name?: string) => !name ? undefined : (st.find(s => s.name.toLowerCase() === name.trim().toLowerCase()) ?? (isDoneName(name) ? st.find(s => s.kind === 'done') : /progress|doing|started/i.test(name) && !/not/i.test(name) ? st.find(s => s.kind === 'doing') : /wait|hold|block/i.test(name) ? st.find(s => /wait|hold|block/i.test(s.name)) : undefined))?.id
+    const key = (title: string, project: string | null, due: string | null) => `${title.trim().toLowerCase()}|${(project ?? '').trim().toLowerCase()}|${due ?? ''}`
+    const have = new Set(all('SELECT t.title, t.due_date, p.name project FROM task t LEFT JOIN project p ON p.id=t.project_id WHERE t.deleted_at IS NULL').map(r => key(r.title, r.project, r.due_date)))
+    for (const t of [...list].reverse()) {      // new tasks go on top, so the last one goes in first
+      const k = key(t.title, t.project ?? null, t.due_date ?? null); if (have.has(k)) continue; have.add(k)
+      saveTask({ title: t.title, notes: t.notes, priority: t.priority, due_date: t.due_date, due_time: t.due_time, project: t.project, category: t.category, tags: t.tags, assignee: t.assignee, created_by: t.created_by, subtasks: t.subtasks, status_id: column(t.status) }); added++
+    }
+    run("UPDATE task SET remind_at=NULL WHERE remind_at < ?", nowIso())      // no flood of alerts for old tasks
+    return { added, skipped: list.length - added }
   })
 }

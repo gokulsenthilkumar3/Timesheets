@@ -4,10 +4,11 @@ import { fmtDur, isoWeekday } from '../../../core/time'
 import { call, cmd, fmtDate, useData } from '../hooks'
 import { Dot, Empty, Icon, Modal, useToast } from '../ui'
 import { EntryForm } from '../EntryForm'
+import { BulkBar, Calendar, ImportTasks } from '../TaskTools'
 import { errText, PRIORITIES, Status, StatusEditor, TaskForm } from '../TaskForm'
 
-type T = any
-interface Board { today: string; statuses: Status[]; people: string[]; tasks: T[] }
+export type T = any
+export interface Board { today: string; statuses: Status[]; people: string[]; tasks: T[] }
 type View = 'agenda' | 'myday' | 'assigned' | 'created' | 'shared' | 'personal' | 'all'
 type Group = 'status' | 'due' | 'priority' | 'project' | 'category' | 'tag' | 'assignee' | 'from'
 const VIEWS: { k: View; label: string; hint: string; has: (t: T) => boolean; start: object }[] = [
@@ -23,7 +24,7 @@ const GROUPS: [Group, string][] = [['status', 'Status'], ['due', 'Due date'], ['
 const SORTS = { manual: 'My order', due: 'Due date', priority: 'Priority', created: 'Newest', updated: 'Last changed' } as const
 interface Col { key: string; label: string; color?: string | null; tasks: T[]; patch: ((t: T, from?: string) => object) | null; start: object }
 
-const KEY = 'ts.tasks'; const DEF = { view: 'agenda' as View, mode: 'board' as 'board' | 'list', group: 'status' as Group, sort: 'manual' as keyof typeof SORTS }
+const KEY = 'ts.tasks'; const DEF = { view: 'agenda' as View, mode: 'board' as 'board' | 'list' | 'calendar', group: 'status' as Group, sort: 'manual' as keyof typeof SORTS }
 const load = (): typeof DEF => { try { const s = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; return VIEWS.some(v => v.k === s.view) && GROUPS.some(g => g[0] === s.group) && s.sort in SORTS ? s : DEF } catch { return DEF } }
 
 function columns(ts: T[], g: Group, b: Board): Col[] {
@@ -57,13 +58,13 @@ function useTaskActions(statuses: Status[]) {
     myDay: (t: T) => call('saveTask', { id: t.id, my_day: !t.my_day }).catch(bad), statuses
   }
 }
-type Actions = ReturnType<typeof useTaskActions>
+export type Actions = ReturnType<typeof useTaskActions>
 
-function Card({ t, b, act, onOpen, cols, col, line }: { t: T; b: Board; act: Actions; onOpen: (t: T) => void; cols?: Col[]; col?: Col; line?: boolean }) {
+export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Board; act: Actions; onOpen: (t: T) => void; cols?: Col[]; col?: Col; line?: boolean; sel?: { on: boolean; toggle: () => void } }) {
   const late = !t.completed_at && t.due_date && t.due_date < b.today; const over = t.estimate_min && t.spent_sec > t.estimate_min * 60; const p = PRIORITIES.find(x => x[0] === t.priority)!; const targets = cols?.filter(c => c.patch) ?? []
-  return <div className={'tcard' + (line ? ' line' : '') + (t.completed_at ? ' fin' : '') + (t.running_since ? ' live' : '')} style={{ ['--p' as any]: t.priority ? p[2] : 'transparent' }}>
-    <input type="checkbox" aria-label={`${t.completed_at ? 'Reopen' : 'Finish'} ${t.title}`} checked={!!t.completed_at} onChange={() => act.tick(t)} />
-    <div className="tbody"><button className="rowtitle" onClick={() => onOpen(t)}><span className="sr">Open </span>{t.title}</button>
+  return <div className={'tcard' + (line ? ' line' : '') + (t.completed_at ? ' fin' : '') + (t.running_since ? ' live' : '') + (sel?.on ? ' sel' : '')} onClick={e => { if (sel && !(e.target as HTMLElement).closest('input,button,select')) sel.toggle() }} style={{ ['--p' as any]: t.priority ? p[2] : 'transparent' }}>
+    {sel ? <input type="checkbox" className="selbox" aria-label={`Select ${t.title}`} checked={sel.on} onChange={sel.toggle} /> : <input type="checkbox" aria-label={`${t.completed_at ? 'Reopen' : 'Finish'} ${t.title}`} checked={!!t.completed_at} onChange={() => act.tick(t)} />}
+    <div className="tbody"><button className="rowtitle" onClick={() => (sel ? sel.toggle() : onOpen(t))}><span className="sr">Open </span>{t.title}</button>
       <div className="tmeta">
         {t.priority > 0 && <span className="pill" style={{ color: p[2] }}>{p[1]}</span>}
         {t.due_date && <span className={'pill' + (late ? ' late' : '')}><Icon name="calendar" size={12} />{t.due_date === b.today ? 'Today' : fmtDate(t.due_date)}{t.due_time && ` ${t.due_time}`}{t.repeats && <><Icon name="undo" size={11} /><span className="sr">repeats</span></>}</span>}
@@ -72,13 +73,14 @@ function Card({ t, b, act, onOpen, cols, col, line }: { t: T; b: Board; act: Act
         {t.assignee && <span className="pill">→ {t.assignee}</span>}{t.created_by && <span className="pill">from {t.created_by}</span>}
         {t.sub_total > 0 && <span className="pill"><Icon name="check" size={12} />{t.sub_done}/{t.sub_total}</span>}
         {(t.spent_sec > 0 || t.estimate_min) && <span className={'pill' + (over ? ' over' : '')} title={over ? 'More time than estimated' : 'Time logged / estimated'}><Icon name="clock" size={12} />{fmtDur(Math.floor(t.spent_sec / 60) * 60)}{t.estimate_min ? ` / ${fmtDur(t.estimate_min * 60)}` : ''}</span>}
+        {t.files > 0 && <span className="pill" title="Files"><Icon name="file" size={12} />{t.files}</span>}{t.comments > 0 && <span className="pill" title="Comments"><Icon name="edit" size={12} />{t.comments}</span>}
         {t.tags.map((g: string) => <span className="pill" key={g}>#{g}</span>)}
       </div></div>
-    <div className="tacts">
+    {!sel && <div className="tacts">
       {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to…" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
       {!t.completed_at && <button className={'iconbtn' + (t.my_day ? ' on' : '')} aria-pressed={!!t.my_day} aria-label={`My day: ${t.title}`} title={t.my_day ? 'Remove from My day' : 'Add to My day'} onClick={() => act.myDay(t)}><Icon name="sun" /></button>}
       {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className="iconbtn play" aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill={!!t.running_since} /></button>}
-    </div></div>
+    </div>}</div>
 }
 
 function Quick({ start, today }: { start: object; today: string }) {
@@ -94,13 +96,15 @@ export function Tasks() {
   const [s, setS0] = useState(load); const setS = (p: Partial<typeof DEF>) => setS0(o => { const n = { ...o, ...p }; localStorage.setItem(KEY, JSON.stringify(n)); return n })
   const [show, setShow] = useState<'active' | 'done' | 'trash'>('active'); const [b, reload] = useData<Board>('listTasks', show); const act = useTaskActions(b?.statuses ?? [])
   const [q, setQ] = useState(''); const [proj, setProj] = useState(''); const [tag, setTag] = useState(''); const [prio, setPrio] = useState('')
-  const [open, setOpen] = useState<{ id?: number; initial?: object } | null>(null); const [log, setLog] = useState<T>(null); const [cols, setCols] = useState(false)
+  const [open, setOpen] = useState<{ id?: number; initial?: object } | null>(null); const [log, setLog] = useState<T>(null); const [cols, setCols] = useState(false); const [imp, setImp] = useState(false)
+  const [picked, setPicked] = useState<Set<number> | null>(null)      // null = not selecting
   const drag = useRef<{ t: T; from: string } | null>(null); const [over, setOver] = useState<{ col: string; id: number | null } | null>(null)
   const running = b?.tasks.some(t => t.running_since)
   useEffect(() => { if (!running) return; const i = setInterval(reload, 60_000); return () => clearInterval(i) }, [running, reload])
   const view = VIEWS.find(v => v.k === s.view)!; const agenda = s.view === 'agenda'; const group: Group = agenda ? 'due' : s.group; const mode = s.mode; const sort = agenda && s.sort === 'manual' ? 'due' : s.sort
   const shown = useMemo(() => (b?.tasks ?? []).filter(t => view.has(t) && (!proj || t.project === proj) && (!tag || t.tags.includes(tag)) && (!prio || t.priority === +prio) && (!q.trim() || `${t.title} ${t.notes ?? ''} ${t.external_ref ?? ''} ${t.tags.join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()))).sort(order[sort]), [b, view, proj, tag, prio, q, sort])
   if (!b) return null
+  const chosen = picked && shown.filter(t => picked.has(t.id)); const flip = (id: number) => setPicked(p => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
   const list = columns(shown, group, b).filter(c => mode === 'board' || c.tasks.length); const uniq = (f: (t: T) => string[]) => [...new Set(b.tasks.flatMap(f))].sort((x, y) => x.localeCompare(y)); const filtered = !!(proj || tag || prio || q.trim())
   const start = { ...view.start, ...(proj && { project: proj }), ...(tag && { tags: [tag] }), ...(prio && { priority: +prio }) }
   /** The card the dragged one would be put in front of, by height; null = at the end. */
@@ -111,31 +115,36 @@ export function Tasks() {
   }
   return <>
     <div className="pagehead"><h1>Tasks</h1><span className="sub">{view.hint}</span>
-      <div className="right row"><div className="seg2" role="group" aria-label="Layout">{(['board', 'list'] as const).map(m => <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setS({ mode: m })}><Icon name={m === 'board' ? 'grid' : 'list'} /> {m === 'board' ? 'Board' : 'List'}</button>)}</div>
+      <div className="right row"><div className="seg2" role="group" aria-label="Layout">{([['board', 'Board', 'grid'], ['list', 'List', 'list'], ['calendar', 'Calendar', 'calendar']] as const).map(([m, l, i]) => <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setS({ mode: m })}><Icon name={i} /> {l}</button>)}</div>
         <button className="btn pri" onClick={() => setOpen({ initial: start })}><Icon name="plus" /> New task</button></div></div>
     <div className="tabs tviews" role="group" aria-label="Views">{VIEWS.map(v => { const n = show === 'trash' ? 0 : b.tasks.filter(t => (show === 'done' || !t.completed_at) && v.has(t)).length; return <button key={v.k} title={v.hint} aria-pressed={s.view === v.k} className={s.view === v.k ? 'on' : ''} onClick={() => setS({ view: v.k })}>{v.label}{n > 0 && <span className="cnt2">{n}</span>}</button> })}</div>
     {show === 'active' && <Quick start={start} today={b.today} />}
     <div className="tbar">
       <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={q} onChange={e => setQ(e.target.value)} />
-      {!agenda && <label>Group by<select value={s.group} onChange={e => setS({ group: e.target.value as Group })}>{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+      {!agenda && mode !== 'calendar' && <label>Group by<select value={s.group} onChange={e => setS({ group: e.target.value as Group })}>{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
       <label>Sort by<select value={sort} onChange={e => setS({ sort: e.target.value as any })}>{Object.entries(SORTS).filter(([k]) => !agenda || k !== 'manual').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
       <label>Project<select value={proj} onChange={e => setProj(e.target.value)}><option value="">All</option>{uniq(t => (t.project ? [t.project] : [])).map(x => <option key={x}>{x}</option>)}</select></label>
       <label>Tag<select value={tag} onChange={e => setTag(e.target.value)}><option value="">All</option>{uniq(t => t.tags).map(x => <option key={x}>{x}</option>)}</select></label>
       <label>Priority<select value={prio} onChange={e => setPrio(e.target.value)}><option value="">All</option>{PRIORITIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
       <label>Show<select value={show} onChange={e => setShow(e.target.value as any)}><option value="active">Open + last 14 days</option><option value="done">All finished</option><option value="trash">Deleted</option></select></label>
       {filtered && <button className="link" onClick={() => { setQ(''); setProj(''); setTag(''); setPrio('') }}>Clear filters</button>}
-      {group === 'status' && <button className="btn ghost" onClick={() => setCols(true)}><Icon name="cog" /> Columns</button>}
+      {show !== 'trash' && <button className={'btn ghost' + (picked ? ' on' : '')} aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}><Icon name="check" /> Select</button>}
+      <button className="btn ghost" onClick={() => setImp(true)}><Icon name="file" /> Import</button>
+      {group === 'status' && mode !== 'calendar' && <button className="btn ghost" onClick={() => setCols(true)}><Icon name="cog" /> Columns</button>}
     </div>
+    {chosen && show !== 'trash' && <BulkBar chosen={chosen} all={shown} b={b} onPick={ids => setPicked(new Set(ids))} onClose={() => setPicked(null)} />}
     {show === 'trash' ? (shown.length ? <div className="tlist">{shown.map(t => <div className="tcard line" key={t.id}><span className="tbody"><b>{t.title}</b></span><button className="btn" onClick={() => call('restoreTask', t.id)}><Icon name="undo" /> Restore</button></div>)}</div> : <Empty icon="trash" title="No deleted tasks" hint="Deleted tasks stay here for 30 days." />)
+      : mode === 'calendar' ? <Calendar tasks={shown} b={b} act={act} sel={picked ? { has: id => picked.has(id), flip } : undefined} onOpen={t => setOpen({ id: t.id })} onNew={due_date => setOpen({ initial: { ...start, due_date } })} />
       : !shown.length && (mode === 'list' || filtered || group !== 'status') ? <div className="card"><Empty icon="check" title={filtered ? 'No task matches these filters' : 'Nothing here'} hint={filtered ? undefined : 'Add a task above, or look in another view.'} /></div>
       : <div className={mode === 'board' ? 'board' : 'tlist'}>{list.map(c => <section key={c.key} aria-label={`${c.label}, ${c.tasks.length} tasks`} className={(mode === 'board' ? 'bcol' : 'lsec') + (over?.col === c.key ? ' over' : '')}
         onDragOver={e => { if (drag.current && (c.patch || drag.current.from === c.key)) { e.preventDefault(); const id = spot(e); if (over?.col !== c.key || over.id !== id) setOver({ col: c.key, id }) } }} onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null) }} onDrop={e => drop(c, e)}>
         <h2><Dot color={c.color} /> <span className="qsn">{c.label}</span> <span className="cnt2">{c.tasks.length}</span>{show === 'active' && c.key !== 'fin' && c.key !== 'late' && <button className="iconbtn right" aria-label={`New task in ${c.label}`} title={`New task in ${c.label}`} onClick={() => setOpen({ initial: { ...start, ...c.start } })}><Icon name="plus" /></button>}</h2>
-        <div className="bcards">{c.tasks.map(t => <div key={t.id} data-id={t.id} draggable className={over?.col === c.key && over.id === t.id && sort === 'manual' ? 'before' : ''} onDragStart={e => { drag.current = { t, from: c.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.current = null; setOver(null) }}>
-          <Card t={t} b={b} act={act} cols={list} col={c} line={mode === 'list'} onOpen={x => setOpen({ id: x.id })} /></div>)}
+        <div className="bcards">{c.tasks.map(t => <div key={t.id} data-id={t.id} draggable={!picked} className={over?.col === c.key && over.id === t.id && sort === 'manual' ? 'before' : ''} onDragStart={e => { drag.current = { t, from: c.key }; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', t.title) }} onDragEnd={() => { drag.current = null; setOver(null) }}>
+          <Card t={t} b={b} act={act} cols={list} col={c} line={mode === 'list'} sel={picked ? { on: picked.has(t.id), toggle: () => flip(t.id) } : undefined} onOpen={x => setOpen({ id: x.id })} /></div>)}
           {!c.tasks.length && <p className="mute small bempty">{c.patch ? 'Drop a task here' : 'Nothing here'}</p>}</div></section>)}</div>}
     {open && <Modal title={open.id ? 'Task' : 'New task'} onClose={() => setOpen(null)} width={680}><TaskForm id={open.id} initial={open.initial} statuses={b.statuses} people={b.people} onDone={() => { setOpen(null); reload() }} onLog={t => { setOpen(null); setLog(t) }} /></Modal>}
     {log && <Modal title="Log time on this task" onClose={() => setLog(null)}><EntryForm initial={{ title: log.title, project: log.project, category: log.category, external_ref: log.external_ref, tags: log.tags.join(', '), task_id: log.id }} allowTimer={false} onDone={() => { setLog(null); reload() }} /></Modal>}
+    {imp && <Modal title="Import tasks" onClose={() => setImp(false)} width={820}><ImportTasks b={b} onDone={() => { setImp(false); reload() }} /></Modal>}
     {cols && <StatusEditor statuses={b.statuses} onClose={() => { setCols(false); reload() }} />}
   </>
 }

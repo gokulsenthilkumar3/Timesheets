@@ -270,4 +270,9 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Repeating | the next copy is made when one is finished, always after today; undo removes it | no pile of missed copies |
 | Alerts | only tasks with a due time; can be snoozed | |
 
-**Not built:** real sharing between accounts, comments, attachments, bulk edit, import from Zoho, a calendar view, reports per task.
+| Files | inside the database, 5 MB each, 40 MB together; always downloaded, never opened in the page | backups and exports stay complete; an uploaded page or script cannot run |
+| Many at once | one transaction: all change or none | |
+| Calendar | due dates only; drag to another day | |
+| Import | CSV from any app: columns are guessed, corrected by the user, previewed, then stored; duplicates are skipped | Zoho does not publish its column names |
+
+**Not built:** real sharing between accounts, reports per task, syncing the desktop app with the website.

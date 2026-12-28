@@ -143,7 +143,7 @@ describe('migration v1 -> v2 keeps real data', () => {
     expect(rows).toEqual([{ title: 'timed done', seconds: 5400, minutes: 90 }, { title: 'duration only', seconds: 2700, minutes: 45 }, { title: 'running timer', seconds: 0, minutes: 0 }])
     expect(d.prepare('SELECT COUNT(*) c FROM entry_span').get()).toEqual({ c: 2 })
     expect(d.prepare('SELECT COUNT(*) c FROM entry_span WHERE end_at IS NULL').get()).toEqual({ c: 1 })
-    expect((d.prepare('PRAGMA user_version').get() as any).user_version).toBe(4)
+    expect((d.prepare('PRAGMA user_version').get() as any).user_version).toBe(5)
     expect(existsSync(f + '.v1.bak')).toBe(true)
     const bak = new DatabaseSync(f + '.v1.bak', { readOnly: true }); expect((bak.prepare('PRAGMA user_version').get() as any).user_version).toBe(1); expect((bak.prepare('SELECT COUNT(*) c FROM entry').get() as any).c).toBe(3); bak.close()
     d.close()
