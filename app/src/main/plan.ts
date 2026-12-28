@@ -2,7 +2,7 @@ import { getDb, tx } from './db'
 import { dayShares } from './credit'
 import { all, get, lookupId, nowIso, Row, run } from './rows'
 import { isRealDate, saveEntry, startTimer, targetMinutes } from './api'
-import { startTask } from './tasks'
+import { saveTask, startTask } from './tasks'
 import { atLocal, localDate, median, minutesOfDay, pad } from '../core/time'
 import { addDays } from '../core/tasks'
 
@@ -34,6 +34,19 @@ export function savePlan(i: PlanInput) {
 }
 export function deletePlan(id: number) { run('DELETE FROM plan_block WHERE id=?', id); return true }
 const planned = (id: number): Row => { const b = get('SELECT * FROM plan_block WHERE id=?', id); if (!b) throw new Error('This plan no longer exists'); const [r] = listPlan(b.local_date, b.local_date).filter(x => x.id === id); return r ?? b }
+/** Put a task on a day's calendar in the first free time long enough (today: from now on), as long as what is left of its estimate, or an hour. */
+export function planTask(taskId: number, date: string) {
+  const t = get('SELECT t.*, COALESCE((SELECT SUM(seconds) FROM entry e WHERE e.task_id=t.id AND e.deleted_at IS NULL),0) spent FROM task t WHERE id=?', taskId); if (!t) throw new Error('Task not found')
+  const len = t.estimate_min ? Math.max(15, Math.min(240, Math.ceil((t.estimate_min - t.spent / 60) / 15) * 15)) : 60; let a = startOfDay(); if (dayOk(date) === localDate()) a = Math.max(a, Math.ceil(minutesOfDay(new Date()) / 15) * 15)
+  const busy = listPlan(date, date).filter(b => b.end_min > a); for (const b of busy) { if (b.start_min - a >= len) break; a = Math.max(a, b.end_min) }
+  a = Math.ceil(a / 5) * 5; if (a + 15 > 1440) throw new Error('No free time is left on this day'); const end = Math.min(1440, a + len)
+  return { id: savePlan({ task_id: taskId, local_date: date, start_min: a, end_min: end }), start_min: a, end_min: end }
+}
+/** Not on this day after all: the task and the time planned for it go to the next day. */
+export function postponeTask(taskId: number, date: string) {
+  const to = addDays(dayOk(date), 1); return tx(() => { const t = get('SELECT due_date FROM task WHERE id=?', taskId); if (!t) throw new Error('Task not found')
+    saveTask({ id: taskId, my_day: false, ...(!t.due_date || t.due_date < to ? { due_date: to } : {}) }); run('UPDATE plan_block SET local_date=? WHERE task_id=? AND local_date=?', to, taskId, date); return true })
+}
 /** Begin what was planned: the timer runs from now. */
 export function startPlan(id: number) { const b = planned(id); return b.task_id ? startTask(b.task_id) : startTimer({ title: b.title, project: b.project, category: b.category }) }
 /** It went as planned: log exactly the planned time. The plan stays, so plan and result can be compared. */

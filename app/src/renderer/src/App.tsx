@@ -4,7 +4,8 @@ import { Tasks } from './pages/Tasks'
 import { Week } from './pages/Week'
 import { Entries } from './pages/Entries'
 import { Insights } from './pages/Insights'
-import { Achievements, Reviews } from './pages/Reviews'
+import { Achievements, Goals, Reviews } from './pages/Reviews'
+import { Categories, Projects, Tags, Tools } from './pages/Library'
 import { Reports } from './pages/Reports'
 import { Settings } from './pages/Settings'
 import { Day } from './pages/Day'
@@ -17,21 +18,28 @@ import { Switcher } from './Switcher'
 import { TimerBar } from './TimerBar'
 import { ZoneWarning } from './WebSettings'
 import { Icon, Modal, useToast } from './ui'
-import { call, cmd, ymd, WEB } from './hooks'
+import { Logo } from './icons'
+import { call, cmd, useData, ymd, WEB } from './hooks'
 import { SyncLine } from './SyncSettings'
 import { getThemePref, setThemePref, resolvedTheme } from './theme'
-import icon from '../../../resources/icon.png'
 
 const PAGES = [
-  ['today', 'Today', 'home', Today], ['tasks', 'Tasks', 'check', Tasks], ['day', 'Day', 'calendar', Today], ['week', 'Week', 'grid', Week], ['entries', 'All entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
-  ['reviews', 'Weekly review', 'book', Reviews], ['achievements', 'Achievements', 'trophy', Achievements], ['reports', 'Report', 'file', Reports], ['settings', 'Settings', 'cog', Settings]
+  ['today', 'Today', 'home', Today], ['tasks', 'Tasks', 'tasks', Tasks], ['day', 'Day', 'day', Today], ['week', 'Week', 'table', Week], ['entries', 'All entries', 'list', Entries], ['insights', 'Insights', 'chart', Insights],
+  ['reviews', 'Weekly review', 'book', Reviews], ['goals', 'Goals', 'target', Goals], ['achievements', 'Achievements', 'trophy', Achievements], ['reports', 'Reports', 'file', Reports],
+  ['projects', 'Projects', 'folder', Projects], ['categories', 'Categories', 'shapes', Categories], ['tags', 'Tags', 'tag', Tags], ['tools', 'Tracked in', 'tool', Tools], ['settings', 'Settings', 'cog', Settings]
 ] as const
 type Key = (typeof PAGES)[number][0]
-/** The menu. A place with several pages shows them as tabs. */
-const PLACES: { label: string; icon: string; pages: Key[] }[] = [
-  { label: 'Today', icon: 'home', pages: ['today'] }, { label: 'Tasks', icon: 'check', pages: ['tasks'] }, { label: 'Timesheet', icon: 'calendar', pages: ['day', 'week', 'entries'] },
-  { label: 'Insights', icon: 'chart', pages: ['insights'] }, { label: 'Review', icon: 'book', pages: ['reviews', 'achievements', 'reports'] }, { label: 'Settings', icon: 'cog', pages: ['settings'] }
+/** The menu. The pages of the open place are listed under it; where the menu is only icons (or a phone), they are tabs above the page. */
+const PLACES: { label: string; icon: string; pages: Key[]; gap?: boolean }[] = [
+  { label: 'Today', icon: 'home', pages: ['today'] }, { label: 'Tasks', icon: 'tasks', pages: ['tasks'] }, { label: 'Timesheet', icon: 'timesheet', pages: ['day', 'week', 'entries'] },
+  { label: 'Insights', icon: 'chart', pages: ['insights'], gap: true }, { label: 'Review', icon: 'book', pages: ['reviews', 'goals', 'achievements', 'reports'] },
+  { label: 'Projects & tags', icon: 'library', pages: ['projects', 'categories', 'tags', 'tools'], gap: true }, { label: 'Settings', icon: 'cog', pages: ['settings'] }
 ]
+/** How many of my tasks are due today or late. */
+function Due() {
+  const [b] = useData<any>('listTasks'); const l = (b?.tasks ?? []).filter((t: any) => !t.completed_at && !t.assignee && t.due_date && t.due_date <= ymd()), late = l.some((t: any) => t.due_date < ymd())
+  return l.length ? <span className={'badge' + (late ? ' late' : '')} title={`${l.length} due today or late`}>{l.length}<span className="sr"> due today or late</span></span> : null
+}
 
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
@@ -71,15 +79,15 @@ export function App() {
 
   const commands = useMemo<Command[]>(() => [
     ...PAGES.map(([k, label, ic]) => ({ id: 'go-' + k, label: `Go to ${label}`, icon: ic, run: () => setPage(k) })),
-    { id: 'daylog', label: 'Open today hour by hour', icon: 'calendar', run: () => { setDayDate(ymd()); setPage('day') } },
+    { id: 'daylog', label: 'Open today hour by hour', icon: 'day', run: () => { setDayDate(ymd()); setPage('day') } },
     { id: 'new', label: 'Start or log something', icon: 'plus', hint: 'N', run: () => focusBar() },
-    { id: 'task', label: 'New task', icon: 'check', hint: 'T', run: () => go('tasks', 'ts-focus-task') },
+    { id: 'task', label: 'New task', icon: 'tasks', hint: 'T', run: () => go('tasks', 'ts-focus-task') },
     { id: 'dictate', label: 'Dictate an entry (voice)', icon: 'mic', hint: 'Ctrl M', run: () => window.dispatchEvent(new Event('ts-dictate')), desktop: true },
-    { id: 'toggle', label: 'Start / stop timer (continues the last task)', icon: 'play', hint: WEB ? undefined : 'Ctrl Alt T', run: () => call('toggleTimer').then((r: any) => toast(r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet', { kind: 'ok' })) },
-    { id: 'switch', label: 'Switch task…', icon: 'play', hint: WEB ? undefined : 'Ctrl Alt S', run: () => window.ts.openSwitch() },
-    { id: 'help', label: 'Help and keyboard shortcuts', icon: 'book', hint: '?', run: () => setHelp(true) },
-    { id: 'in', label: 'Check in', icon: 'play', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
-    { id: 'out', label: 'Check out…', icon: 'check', run: () => setCheckout(true) },
+    { id: 'toggle', label: 'Start / stop timer (continues the last task)', icon: 'timer', hint: WEB ? undefined : 'Ctrl Alt T', run: () => call('toggleTimer').then((r: any) => toast(r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet', { kind: 'ok' })) },
+    { id: 'switch', label: 'Switch task…', icon: 'switch', hint: WEB ? undefined : 'Ctrl Alt S', run: () => window.ts.openSwitch() },
+    { id: 'help', label: 'Help and keyboard shortcuts', icon: 'help', hint: '?', run: () => setHelp(true) },
+    { id: 'in', label: 'Check in', icon: 'login', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
+    { id: 'out', label: 'Check out…', icon: 'logout', run: () => setCheckout(true) },
     { id: 'brk', label: 'Start / end break', icon: 'coffee', run: async () => { const t = await call('today'); await call(t.onBreak ? 'endBreak' : 'startBreak') } },
     { id: 'stop', label: 'Stop running timer', icon: 'stop', run: () => call('stopTimer').then(() => toast('Timer stopped')) },
     { id: 'theme', label: 'Toggle light / dark theme', icon: 'sun', run: () => setThemePref(resolvedTheme() === 'dark' ? 'light' : 'dark') },
@@ -87,6 +95,7 @@ export function App() {
   ].filter(c => !WEB || !('desktop' in c)), [])
 
   const place = PLACES.find(p => p.pages.includes(page))!
+  const open = (k: Key) => { if (k === 'day') setDayDate(ymd()); setPage(k) }
   const Page = PAGES.find(p => p[0] === page)![3] as React.ComponentType
   useEffect(() => { document.title = `${PAGES.find(p => p[0] === page)![1]} · Timesheets` }, [page])
   const dark = resolvedTheme() === 'dark'
@@ -94,19 +103,20 @@ export function App() {
     <div className="app">
       <a className="skip" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Skip to content</a>
       <nav aria-label="Main" className={more ? 'open' : ''} onClick={e => (e.target as HTMLElement).closest('button.nav:not(.moreb)') && setMore(false)}>
-        <div className="brand"><img src={icon} alt="" /><span>Timesheets</span></div>
-        {PLACES.map((p, i) => <button key={p.label} className={'nav' + (p === place ? ' on' : '') + (i > 3 ? ' extra' : '')} aria-current={p === place ? 'page' : undefined} title={p.label} onClick={() => { if (p.pages[0] === 'day') setDayDate(ymd()); setPage(p.pages[0]) }}><Icon name={p.icon} size={17} /><span className="lbl">{p.label}</span></button>)}
+        <div className="brand"><Logo size={26} /><span>Timesheets</span></div>
+        {PLACES.map((p, i) => <div key={p.label} className={'place' + (p.gap ? ' gap' : '')}><button className={'nav' + (p === place ? ' on' : '') + (p === place && p.pages.length > 1 ? ' has' : '') + (i > 3 ? ' extra' : '')} aria-current={p === place ? 'page' : undefined} title={p.label} onClick={() => { if (p !== place) open(p.pages[0]) }}><Icon name={p.icon} size={18} /><span className="lbl">{p.label}</span>{p.label === 'Tasks' && <Due />}</button>
+          {p === place && p.pages.length > 1 && <div className="subs2">{p.pages.map(k => <button key={k} className={'nav sub' + (k === page ? ' cur' : '')} aria-current={k === page ? 'page' : undefined} onClick={() => open(k)}><span className="lbl">{PAGES.find(x => x[0] === k)![1]}</span></button>)}</div>}</div>)}
         <button className={'nav moreb' + (PLACES.indexOf(place) > 3 ? ' on' : '')} aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" size={17} /><span className="lbl">More</span></button>
         <div className="foot">
           <button className="nav" title="Command palette (Ctrl+K)" onClick={() => setPal(true)}><Icon name="cmd" size={17} /><span className="lbl">Commands <kbd>Ctrl K</kbd></span></button>
-          <button className="nav" title="Help and shortcuts (?)" onClick={() => setHelp(true)}><Icon name="book" size={17} /><span className="lbl">Help <kbd>?</kbd></span></button>
+          <button className="nav" title="Help and shortcuts (?)" onClick={() => setHelp(true)}><Icon name="help" size={17} /><span className="lbl">Help <kbd>?</kbd></span></button>
           <button className="nav" title="Toggle theme" onClick={() => setThemePref(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
           {WEB ? <span className="who" title={window.ts.web!.email}>{window.ts.web!.email}</span> : <SyncLine open={() => { sessionStorage.setItem('settings-tab', 'sync'); go('settings'); window.dispatchEvent(new Event('ts-sync-tab')) }} />}
         </div>
       </nav>
       {more && <div className="scrim" onClick={() => setMore(false)} />}
-      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'tasks' ? ' wide' : '')}>{WEB && <ZoneWarning />}
-        {place.pages.length > 1 && <div className="subnav" role="group" aria-label={place.label}>{place.pages.map(k => <button key={k} aria-pressed={k === page} className={k === page ? 'on' : ''} onClick={() => { if (k === 'day') setDayDate(ymd()); setPage(k) }}>{PAGES.find(p => p[0] === k)![1]}</button>)}</div>}
+      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'tasks' ? ' wide' : '') + (page === 'reports' ? ' doc' : '')}>{WEB && <ZoneWarning />}
+        {place.pages.length > 1 && <div className="subnav" role="group" aria-label={place.label}>{place.pages.map(k => <button key={k} aria-pressed={k === page} className={k === page ? 'on' : ''} onClick={() => open(k)}>{PAGES.find(p => p[0] === k)![1]}</button>)}</div>}
         {page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main></div>
       {help && <Help onClose={() => setHelp(false)} />}
       {pal && <Palette commands={commands} onClose={() => setPal(false)} />}

@@ -1,36 +1,83 @@
-import { useEffect, useState } from 'react'
-import { call, useData, ymd, daysAgo } from '../hooks'
-import { isoWeekId } from '../../../core/time'
-import { Dot, Empty, useToast } from '../ui'
+import { useEffect, useRef, useState } from 'react'
+import { addDays } from '../../../core/tasks'
+import { isoWeekId, weekStart } from '../../../core/time'
+import { Columns } from '../charts'
+import { EntryForm } from '../EntryForm'
+import { call, fmtDate, hm, openDay, useData, ymd } from '../hooks'
+import { Combo, DateInput, Field } from '../pickers'
+import { errText } from '../TaskForm'
+import { Dot, Empty, Icon, Modal, Tag, useToast } from '../ui'
+import { columnsOf } from './Insights'
 
-export function Achievements() {
-  const [rows] = useData<any[]>('listEntries', { starred: true, limit: 2000 })
-  const q = (d: string) => `${d.slice(0, 4)} Q${Math.ceil(+d.slice(5, 7) / 3)}`
-  const groups = new Map<string, any[]>(); rows?.forEach(e => groups.set(q(e.local_date), [...(groups.get(q(e.local_date)) ?? []), e]))
-  return (<><div className="pagehead"><h1>Achievements</h1><span className="sub">{rows?.length ?? 0} so far. Everything you marked, ready for your next review</span></div>
-    {[...groups].map(([k, es]) => <div className="card" key={k}><h2 className="sec" style={{ marginTop: 0 }}>{k}</h2>
-      {es.map(e => <div key={e.id} style={{ marginBottom: 10 }}><div className="row" style={{ gap: 6 }}><Dot color={e.project_color} /><b>{e.title}</b>
-        {e.project && <span className="pill">{e.project}</span>}<span className="mute small right">{e.local_date}</span></div>
-        {e.impact && <div className="mute" style={{ marginLeft: 15 }}>→ {e.impact}</div>}</div>)}</div>)}
-    {!rows?.length && <div className="card"><Empty icon="trophy" title="No achievements yet" hint="Star an entry (the ★ on any row) when it is something you'd want in a review or resume. They collect here and in your reports." /></div>}</>)
-}
+/** Monday of an ISO week like 2026-W52. */
+const mondayOf = (id: string) => { const m = /^(\d{4})-W(\d\d)$/.exec(id); return m ? addDays(weekStart(`${m[1]}-01-04`), (+m[2] - 1) * 7) : null }
+const lines = (xs: any[]) => xs.map(x => `- ${x.title}${x.impact ? `: ${x.impact}` : ''}`).join('\n')
+const FIELDS = [['wins', 'What went well', 'What did you finish, and who does it help?'], ['challenges', 'What was hard', 'What slowed you down? What would have helped?'], ['learned', 'What you learned', 'Something you know now that you did not on Monday'], ['next_goals', 'Plans for next week', 'One line per thing you want to get done']] as const
+type F = Record<(typeof FIELDS)[number][0], string>
 
 export function Reviews() {
-  const toast = useToast()
-  const [period, setPeriod] = useState(isoWeekId(ymd()))
-  const [rv] = useData<any>('getReview', period)
-  const [list, reloadList] = useData<any[]>('listReviews')
-  const [ins] = useData<any>('insights', daysAgo(6), ymd())
-  const [f, setF] = useState({ wins: '', challenges: '', learned: '', next_goals: '' })
-  useEffect(() => { setF({ wins: rv?.wins ?? '', challenges: rv?.challenges ?? '', learned: rv?.learned ?? '', next_goals: rv?.next_goals ?? '' }) }, [rv, period])
-  const fld = (k: keyof typeof f, label: string) => <label>{label}<textarea rows={3} value={f[k]} onChange={e => setF({ ...f, [k]: e.target.value })} /></label>
-  return (<><div className="pagehead"><h1>Weekly review</h1>
-    {ins && <span className="sub">Last 7 days: {ins.daysCounted} days · avg {ins.avgPresentPerDayMin ? (ins.avgPresentPerDayMin / 60).toFixed(1) : '–'} h/day · top project {ins.byProject[0]?.name ?? '–'}</span>}</div>
-    <div className="card"><div className="row" style={{ marginBottom: 12 }}><label style={{ width: 140 }}>Period<input value={period} onChange={e => setPeriod(e.target.value)} /></label></div>
-      <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))' }}>
-        {fld('wins', 'Wins / what I delivered')}{fld('challenges', 'Challenges / blockers')}{fld('learned', 'What I learned')}{fld('next_goals', 'Next week goals')}</div>
-      <div className="row" style={{ marginTop: 12 }}><button className="btn pri" onClick={async () => { await call('saveReview', period, f); reloadList(); toast('Review saved', { kind: 'ok' }) }}>Save review</button></div></div>
-    <h2 className="sec">Past reviews</h2>
-    {list?.length ? list.map(r => <div className="card" key={r.id}><b>{r.period}</b><div className="mute" style={{ whiteSpace: 'pre-wrap' }}>{[r.wins && 'Wins: ' + r.wins, r.challenges && 'Challenges: ' + r.challenges, r.learned && 'Learned: ' + r.learned, r.next_goals && 'Next: ' + r.next_goals].filter(Boolean).join('\n')}</div></div>)
-      : <div className="card"><Empty icon="book" title="No reviews saved yet" /></div>}</>)
+  const toast = useToast(); const now = weekStart(ymd()); const [start, setStart] = useState(() => (new Date().getDay() === 1 ? addDays(now, -7) : now)); const id = isoWeekId(start), to = addDays(start, 6)      // on a Monday you look back at last week
+  const [rv] = useData<any>('getReview', id), [prev] = useData<any>('getReview', isoWeekId(addDays(start, -7))), [list] = useData<any[]>('listReviews'), [d] = useData<any>('reportData', start, to), [m] = useData<any>('insightsMore', start, to)
+  const [f, setF] = useState<F>({ wins: '', challenges: '', learned: '', next_goals: '' }); const [state, setState] = useState<'' | 'dirty' | 'saved'>(''); const loaded = useRef(''), latest = useRef({ id, f, state }); latest.current = { id, f, state }
+  useEffect(() => { if (loaded.current === id && state === 'dirty') return; loaded.current = id; setF({ wins: rv?.wins ?? '', challenges: rv?.challenges ?? '', learned: rv?.learned ?? '', next_goals: rv?.next_goals ?? '' }) }, [rv, id])
+  const save = async () => { const l = latest.current; if (l.state !== 'dirty') return; await call('saveReview', l.id, l.f); setState('saved') }; const go = async (d: string) => { try { await save() } catch (e) { return toast(errText(e), { kind: 'bad' }) } setState(''); setStart(d) }
+  useEffect(() => { if (state !== 'dirty') return; const t = setTimeout(() => save().catch(e => toast(errText(e), { kind: 'bad' })), 1200); return () => clearTimeout(t) }, [f, state]); useEffect(() => () => { void save().catch(() => {}) }, [])
+  const put = (k: keyof F, v: string) => { setF(p => ({ ...p, [k]: v })); setState('dirty') }
+  const fill = () => { const have = f.wins.toLowerCase(), seen = new Set<string>(), xs = [...d.achievements, ...d.outcomes, ...d.tasks].filter((x: any) => { const k = x.title.toLowerCase(); return !have.includes(k) && !seen.has(k) && !!seen.add(k) }); if (!xs.length) return toast('Nothing new to add', { kind: 'info' }); put('wins', [f.wins.trimEnd(), lines(xs)].filter(Boolean).join('\n')) }
+  const goals = (prev?.next_goals ?? '').split('\n').map((l: string) => l.replace(/^[-*•]\s*/, '').trim()).filter(Boolean), next = f.next_goals.split('\n').map(l => l.replace(/^[-*•]\s*/, '').trim()).filter(Boolean)
+  const toTasks = async () => { try { for (const title of next) await call('saveTask', { title, due_date: addDays(start, 11) }); toast(`${next.length} ${next.length === 1 ? 'task' : 'tasks'} added, due ${fmtDate(addDays(start, 11))}`, { kind: 'ok' }) } catch (e) { toast(errText(e), { kind: 'bad' }) } }
+  if (!d || !m) return null; const c = columnsOf(m.daily, start, to), old = (list ?? []).filter(r => r.period !== id && [r.wins, r.challenges, r.learned, r.next_goals].some(Boolean)), target = d.targetMin * 5
+  return <><div className="pagehead"><h1>Weekly review<span className="sub">{fmtDate(start)} – {fmtDate(to)}</span></h1>
+    <div className="right row"><span className="mute small savd" role="status">{state === 'dirty' ? 'Saving…' : state === 'saved' ? <><Icon name="check" size={13} /> Saved</> : ''}</span><div className="stepper"><button className="iconbtn" aria-label="Previous week" onClick={() => go(addDays(start, -7))}><Icon name="chevL" /></button><DateInput label="Week" dots value={start} text={start === now ? 'This week' : start === addDays(now, -7) ? 'Last week' : id.replace('-W', ', week ')} max={ymd()} onChange={x => go(weekStart(x))} /><button className="iconbtn" aria-label="Next week" disabled={start >= now} onClick={() => go(addDays(start, 7))}><Icon name="chevR" /></button></div></div></div>
+    <div className="split rev"><div><section className="block">{goals.length > 0 && <div className="lastgoals"><b>You wanted to</b><ul>{goals.map((g: string) => { const did = d.tasks.some((t: any) => t.title.toLowerCase() === g.toLowerCase()); return <li key={g} className={did ? 'did' : ''}><Icon name={did ? 'done' : 'right'} size={14} /> {g}</li> })}</ul></div>}
+        {FIELDS.map(([k, l, hint]) => <div key={k} className="fld rq"><span className="row"><b>{l}</b>{k === 'wins' && <button type="button" className="btn sm right" onClick={fill}><Icon name="spark" size={14} /> Fill from my log</button>}{k === 'next_goals' && next.length > 0 && <button type="button" className="btn sm right" onClick={toTasks}><Icon name="tasks" size={14} /> Make {next.length === 1 ? 'a task' : `${next.length} tasks`}</button>}</span><textarea aria-label={l} rows={Math.max(3, Math.min(10, f[k].split('\n').length + 1))} value={f[k]} placeholder={hint} onChange={e => put(k, e.target.value)} onBlur={() => save().catch(e => toast(errText(e), { kind: 'bad' }))} /></div>)}</section></div>
+      <aside><section className="block"><div className="bhead"><h2>Your week</h2><span className="mute right">{hm(d.totalMin)} of {hm(target)}</span></div>{d.totalMin >= 1 ? <><Columns data={c.data} target={d.targetMin} height={150} onPick={openDay} /><div className="plist">{d.projects.map((p: any) => <div key={p.name}><Dot color={p.color} /><span className="grow trunc">{p.name}</span><b>{hm(p.minutes)}</b></div>)}</div></> : <p className="mute">Nothing logged in this week.</p>}</section>
+        <Side title="Achievements" icon="star" rows={d.achievements} empty="Mark work as an achievement (⋯, then the star) to see it here." /><Side title="Finished tasks" icon="done" rows={d.tasks} /></aside></div>
+    {old.length > 0 && <section className="block"><div className="bhead"><h2>Earlier reviews</h2><span className="cnt2">{old.length}</span></div>{old.slice(0, 12).map(r => { const s = mondayOf(r.period); return <button key={r.id} className="oldrev" disabled={!s} onClick={() => { void go(s!); document.getElementById('main')?.scrollTo({ top: 0 }) }}><b>{s ? `${fmtDate(s)} – ${fmtDate(addDays(s, 6))}` : r.period}</b><span className="mute trunc">{(r.wins || r.learned || r.challenges || r.next_goals).replace(/\n/g, '  ')}</span><Icon name="chevR" size={14} /></button> })}</section>}</>
+}
+const Side = ({ title, icon, rows, empty }: { title: string; icon: string; rows: any[]; empty?: string }) => (rows.length || empty ? <section className="block"><div className="bhead"><h2>{title}</h2>{rows.length > 0 && <span className="cnt2">{rows.length}</span>}</div>{rows.length ? <ul className="wlist">{rows.map(r => <li key={r.id}><Icon name={icon} size={14} /><span>{r.title}{r.impact && <small>{r.impact}</small>}</span></li>)}</ul> : <p className="mute small">{empty}</p>}</section> : null)
+
+/** The brag list: every result worth telling, by quarter, ready to copy. */
+export function Achievements() {
+  const [rows, reload] = useData<any[]>('listEntries', { starred: true, limit: 5000 }); const toast = useToast(); const [q, setQ] = useState(''); const [year, setYear] = useState(''); const [proj, setProj] = useState(''); const [todo, setTodo] = useState(false); const [edit, setEdit] = useState<any>(null); const [add, setAdd] = useState(false)
+  if (!rows) return null
+  const seen = new Set<number>(), all = rows.filter(e => { const k = e.series_id ?? -e.id; return seen.has(k) ? false : !!seen.add(k) }), miss = all.filter(e => !e.impact).length, years = [...new Set(all.map(e => e.local_date.slice(0, 4)))], projects = [...new Set(all.map(e => e.project).filter(Boolean))].sort()
+  const list = all.filter(e => (!year || e.local_date.startsWith(year)) && (!proj || e.project === proj) && (!todo || !e.impact) && `${e.title} ${e.impact ?? ''} ${e.details ?? ''} ${e.tags ?? ''}`.toLowerCase().includes(q.trim().toLowerCase())), groups = new Map<string, any[]>(); for (const e of list) { const k = `${['January to March', 'April to June', 'July to September', 'October to December'][Math.ceil(+e.local_date.slice(5, 7) / 3) - 1]} ${e.local_date.slice(0, 4)}`; groups.set(k, [...(groups.get(k) ?? []), e]) }
+  const copy = () => navigator.clipboard.writeText([...groups].map(([k, l]) => `${k}\n${lines(l)}`).join('\n\n')).then(() => toast(`Copied ${list.length} achievements`, { kind: 'ok' }))
+  return <><div className="pagehead"><h1>Achievements</h1><span className="sub">What you would tell in a review</span><div className="right row"><button className="btn" disabled={!list.length} onClick={copy}><Icon name="copy" /> Copy</button><button className="btn pri" onClick={() => setAdd(true)}><Icon name="plus" /> Add</button></div></div>
+    {all.length > 0 && <div className="tbar"><div className="esearch"><Icon name="search" /><input type="search" aria-label="Search achievements" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} /></div><div className="tools">{years.length > 1 && <select aria-label="Year" value={year} onChange={e => setYear(e.target.value)}><option value="">All years</option>{years.map(y => <option key={y}>{y}</option>)}</select>}{projects.length > 1 && <select aria-label="Project" value={proj} onChange={e => setProj(e.target.value)}><option value="">All projects</option>{projects.map(p => <option key={p}>{p}</option>)}</select>}
+      {miss > 0 && <button className={'btn quiet' + (todo ? ' on' : '')} aria-pressed={todo} title="An achievement without its result is hard to use later" onClick={() => setTodo(!todo)}><Icon name="alert" /> No outcome yet <span className="cnt2">{miss}</span></button>}</div></div>}
+    {[...groups].map(([k, l]) => <section className="block" key={k}><div className="bhead"><h2>{k}</h2><span className="cnt2">{l.length}</span></div>{l.map(e => <Win key={e.id} e={e} onEdit={() => setEdit(e)} onSaved={reload} />)}</section>)}
+    {!list.length && <div className="block"><Empty icon="trophy" title={all.length ? 'Nothing matches' : 'No achievements yet'} hint={all.length ? 'Clear the search or the filters.' : 'On any entry, open ⋯ and press the star. Do it for work you would mention in a review.'} /></div>}
+    {edit && <Modal title="Edit achievement" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); reload() }} /></Modal>}{add && <Modal title="Add an achievement" onClose={() => setAdd(false)}><EntryForm initial={{ is_achievement: true, impact: '' }} allowTimer={false} onDone={() => { setAdd(false); reload() }} /></Modal>}</>
+}
+function Win({ e, onEdit, onSaved }: { e: any; onEdit: () => void; onSaved: () => void }) {
+  const [v, setV] = useState<string | null>(null); const toast = useToast()
+  const save = () => { if (!v?.trim()) return setV(null); call('saveEntry', { id: e.id, title: e.title, details: e.details, impact: v.trim(), project: e.project, category: e.category, source: e.source, external_ref: e.external_ref, is_achievement: true }).then(() => { setV(null); onSaved() }).catch(x => toast(errText(x), { kind: 'bad' })) }
+  return <div className="win"><Icon name="star" fill size={15} /><div className="grow"><button className="rowtitle" onClick={onEdit}><span className="sr">Edit </span>{e.title}</button>{e.impact ? <p>{e.impact}</p> : v === null ? <button className="link" onClick={() => setV('')}>Add what changed because of it</button> : <form className="row nowrap" onSubmit={x => { x.preventDefault(); save() }}><input className="grow" autoFocus aria-label={`Outcome of ${e.title}`} placeholder="For example: release tests take 20 minutes instead of 2 hours" value={v} onChange={x => setV(x.target.value)} /><button className="btn pri">Save</button></form>}
+    <div className="facts">{e.project && <Tag color={e.project_color}>{e.project}</Tag>}<span>{fmtDate(e.local_date)}</span><span>{hm((e.series_seconds ?? e.seconds) / 60)}</span></div></div>
+    <button className="iconbtn" aria-label={`Remove ${e.title} from the achievements`} title="No longer an achievement (the work stays)" onClick={() => call('toggleStar', e.id).then(() => { onSaved(); toast('Removed from the achievements', { undo: () => call('toggleStar', e.id).then(onSaved) }) })}><Icon name="x" size={14} /></button></div>
+}
+
+const KINDS = [['hours', 'Hours', 'Counted from your log'], ['achievements', 'Achievements', 'Counted from your stars'], ['percent', 'Something to finish', 'You set how far it is']] as const
+/** Goals for a year. Hours and achievements count themselves. */
+export function Goals() {
+  const y0 = new Date().getFullYear(); const [year, setYear] = useState(y0); const [rows, reload] = useData<any[]>('listGoals', year); const [edit, setEdit] = useState<any>(null); if (!rows) return null; const done = rows.filter(g => g.state === 'done').length
+  return <><div className="pagehead"><h1>Goals<span className="sub">{year}</span></h1><div className="right row"><div className="stepper"><button className="iconbtn" aria-label="Previous year" onClick={() => setYear(year - 1)}><Icon name="chevL" /></button><span className="stepv">{year}</span><button className="iconbtn" aria-label="Next year" disabled={year > y0} onClick={() => setYear(year + 1)}><Icon name="chevR" /></button></div><button className="btn pri" onClick={() => setEdit({ year, kind: 'hours' })}><Icon name="plus" /> New goal</button></div></div>
+    {rows.length > 0 && <p className="mute">{done} of {rows.length} reached.{year === y0 && ` ${Math.round(rows[0].pace * 100)}% of the year is over; the mark on each bar shows where you would be on an even pace.`}</p>}
+    {!rows.length ? <div className="block"><Empty icon="target" title={`No goals for ${year} yet`} hint="For example: 100 hours of learning, 12 achievements, or finish a certificate." /></div> : <div className="goals">{rows.map(g => <section key={g.id} className={'block goal ' + g.state}><div className="bhead"><h2>{g.title}</h2><button className="iconbtn right" aria-label={`Change ${g.title}`} onClick={() => setEdit(g)}><Icon name="edit" /></button></div>
+      <div className="gnum"><b>{g.kind === 'hours' ? hm(g.now * 60) : g.kind === 'percent' ? `${Math.round(g.now)}%` : g.now}</b>{g.kind !== 'percent' && <span className="mute">of {g.kind === 'hours' ? `${g.target} hours` : g.target}</span>}<span className={'gstate ' + g.state}><Icon name={g.state === 'done' ? 'done' : g.state === 'on' ? 'check' : 'clock'} size={14} /> {g.state === 'done' ? 'Reached' : year > y0 ? 'Not started' : year < y0 ? 'Not reached' : g.state === 'on' ? 'On track' : 'Behind'}</span></div>
+      <div className="gbar"><i style={{ width: Math.min(100, g.part * 100) + '%' }} />{year === y0 && g.state !== 'done' && <u style={{ left: g.pace * 100 + '%' }} />}</div>
+      {g.kind === 'percent' ? <input type="range" min={0} max={100} step={5} aria-label={`How far is ${g.title}`} defaultValue={g.progress} key={g.progress} onPointerUp={e => call('saveGoal', { ...g, progress: +(e.target as HTMLInputElement).value }).then(reload)} onKeyUp={e => call('saveGoal', { ...g, progress: +(e.target as HTMLInputElement).value }).then(reload)} /> : <small className="mute">{[g.project, g.category].filter(Boolean).join(', ') || (g.kind === 'hours' ? 'All work' : 'All projects')}{perWeek(g) && `. ${hm(perWeek(g)! * 60)} a week would still get you there`}</small>}</section>)}</div>}
+    {edit && <GoalModal g={edit} onClose={() => setEdit(null)} onDone={() => { setEdit(null); reload() }} />}</>
+}
+/** Hours a week that would still reach the goal, when there is time left and it is a realistic number. */
+function perWeek(g: any) { const weeks = (+new Date(g.year + 1, 0, 1) - Date.now()) / (7 * 864e5), h = (g.target - g.now) / weeks; return g.kind === 'hours' && g.state === 'behind' && weeks >= 2 && h <= 40 ? h : null }
+function GoalModal({ g, onClose, onDone }: { g: any; onClose: () => void; onDone: () => void }) {
+  const [lists] = useData<any>('lists'); const toast = useToast(); const [f, setF] = useState({ title: g.title ?? '', kind: g.kind, target: g.target ? String(g.target) : '', project: g.project ?? '', category: g.category ?? '' }); const [err, setErr] = useState('')
+  const save = () => call('saveGoal', { id: g.id, year: g.year, title: f.title, kind: f.kind, target: +f.target, progress: g.progress, project: f.project || null, category: f.category || null }).then(() => { toast('Goal saved', { kind: 'ok' }); onDone() }).catch(e => setErr(errText(e)))
+  return <Modal title={g.id ? 'Change goal' : `New goal for ${g.year}`} onClose={onClose} width={560}><form onSubmit={e => { e.preventDefault(); save() }}><label>What do you want to reach?<input value={f.title} onChange={e => setF({ ...f, title: e.target.value })} placeholder="Learn performance testing" /></label>
+    <div className="choice three" role="radiogroup" aria-label="How it is measured">{KINDS.map(([k, l, d]) => <button type="button" key={k} role="radio" aria-checked={f.kind === k} className={f.kind === k ? 'on' : ''} onClick={() => setF({ ...f, kind: k })}><span><b>{l}</b><small>{d}</small></span></button>)}</div>
+    {f.kind !== 'percent' && <div className="grid"><label>How {f.kind === 'hours' ? 'many hours' : 'many'}?<input type="number" min={1} value={f.target} onChange={e => setF({ ...f, target: e.target.value })} /></label><Field label="Only this project"><Combo dot plain label="Only this project" value={f.project} onChange={project => setF({ ...f, project })} options={lists?.projects ?? []} placeholder="Any project" /></Field><Field label="Only this category"><Combo dot plain label="Only this category" value={f.category} onChange={category => setF({ ...f, category })} options={lists?.categories ?? []} placeholder="Any category" /></Field></div>}
+    {err && <div role="alert" className="ferr">{err}</div>}<div className="row foot"><button className="btn pri">Save</button><button type="button" className="btn" onClick={onClose}>Cancel</button>{g.id && <button type="button" className="btn bad right" onClick={() => call('deleteGoal', g.id).then(() => { toast('Goal deleted', { undo: () => call('saveGoal', { ...g, id: undefined }) }); onDone() })}><Icon name="trash" /> Delete</button>}</div></form></Modal>
 }

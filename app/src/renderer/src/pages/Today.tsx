@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react'
 import { fmtClockSec, parseClock } from '../../../core/time'
-import { DayTimeline } from '../DayTimeline'
+import { TimeGrid } from '../TimeGrid'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
 import { TodayTasks } from './Tasks'
-import { call, useData, hm, hms, clock, cmd, fmtDate, ymd, openDay } from '../hooks'
+import { addDays } from '../../../core/tasks'
+import { call, reportError, useData, hm, hms, clock, cmd, fmtDate, ymd, openDay } from '../hooks'
 import { Empty, Icon, Modal, TimeInput, useToast } from '../ui'
+
+/** Only a warning: more work is waiting than fits. Hidden for the day once dismissed. */
+export function LoadBanner({ date }: { date: string }) {
+  const [l] = useData<any>('dayLoad', date), [s] = useData<any>('getSettings'); const [more, setMore] = useState(false); const [, again] = useState(0); const toast = useToast()
+  if (!l?.full || !s || s.full_warning === '0' || localStorage.getItem('ts.full') === date) return null
+  const today = date === ymd()
+  return <div className="banner load" role="status"><Icon name="alert" /><span className="grow"><b>{today ? 'Today' : 'This day'} is too full by {hms(l.overMin)}.</b> {hms(l.needMin)} of work is waiting, {l.freeMin ? `${hms(l.freeMin)} is left` : 'and nothing is left'} of your {hm(l.targetMin)} day.</span>
+    <button className="btn" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Hide the list' : 'See what'}</button><button className="iconbtn" aria-label="Hide this warning for this day" title="Hide for this day" onClick={() => { localStorage.setItem('ts.full', date); again(x => x + 1) }}><Icon name="x" size={14} /></button>
+    {more && <ul>{l.items.map((x: any, k: number) => <li key={k}><span className="grow">{x.title}</span><b>{hms(x.minutes)}</b>{x.task_id && <button className="link" onClick={() => call('postponeTask', x.task_id, date).then(() => toast(`Moved to ${fmtDate(addDays(date, 1))}: ${x.title}`, { kind: 'ok' })).catch(reportError)}>Move to the next day</button>}</li>)}{l.unknown > 0 && <li className="mute">{l.unknown} more {l.unknown === 1 ? 'task has' : 'tasks have'} no estimate, so {l.unknown === 1 ? 'it is' : 'they are'} not counted.</li>}</ul>}</div>
+}
 
 /** The four numbers of the day. */
 function DayStats({ t, gaps, onLog }: { t: any; gaps: number; onLog: () => void }) {
@@ -34,7 +45,6 @@ export function Today() {
   const d = t.day; const inn = !!d?.checkin_at; const out = !!d?.checkout_at; const gap = Math.max(0, t.presentMin - t.loggedMin)
   const act = (fn: string, msg?: string, ...a: unknown[]) => call(fn, ...a).then(() => { if (msg) toast(msg, { kind: 'ok' }); all() })
   const savePlan = () => { if (inn && plan !== planSaved) call('checkIn', plan).then(() => { setPlanSaved(plan); toast('Plan saved') }) }
-  const find = (id: number) => { const e = t.entries.find((x: any) => x.id === id); if (e) setEdit(e) }
 
   return (<>
     <div className="pagehead">
@@ -54,6 +64,7 @@ export function Today() {
     {miss && miss.length > 0 && <div className="banner"><Icon name="alert" /><span>Nothing logged on {miss.length} workday{miss.length > 1 ? 's' : ''}:</span>
       {miss.slice(-6).map(m => <button key={m} className="chip" onClick={() => setAdding({ date: m })}>{fmtDate(m)}</button>)}</div>}
 
+    <LoadBanner date={ymd()} />
     <DayStats t={t} gaps={log.items.filter((i: any) => i.kind === 'gap' && i.seconds >= 600).length} onLog={() => { const g = log.items.filter((i: any) => i.kind === 'gap').sort((a: any, b: any) => b.seconds - a.seconds)[0]; setAdding(g ? { date: ymd(), start: fmtLocal(g.start), end: fmtLocal(g.end) } : { date: ymd() }) }} />
 
     <div className="split">
@@ -64,8 +75,8 @@ export function Today() {
           {t.entries.length ? <div className="entries">{t.entries.map((e: any) => <EntryRow key={e.id} e={e} onEdit={setEdit} onChanged={all} />)}</div>
             : <Empty icon="clock" title="Nothing logged yet" hint="Type what you are doing at the top and press Enter. Or click a time on the right." />}</section>
       </div>
-      <aside className="side block" aria-label="Timeline of today"><div className="bhead"><h2>Timeline</h2><button className="link right" onClick={() => openDay(ymd())}>Open day</button></div>
-        <DayTimeline log={log} follow onEdit={find} onAdd={(start, end) => setAdding({ date: ymd(), start, end })} /></aside>
+      <aside className="side block" aria-label="Timeline of today"><div className="bhead"><h2>Your day</h2><span className="mute small kbdhint">drag to move or stretch</span><button className="link right" onClick={() => openDay(ymd())}>Open day</button></div>
+        <TimeGrid from={ymd()} follow onChanged={all} /></aside>
     </div>
 
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); all() }} /></Modal>}

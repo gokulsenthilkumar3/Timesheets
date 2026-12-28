@@ -161,6 +161,10 @@ function registerIpc() {
     const r = await dialog.showSaveDialog({ defaultPath: defaultName }); if (r.canceled || !r.filePath) return null
     writeFileSync(r.filePath, content, 'utf8'); return r.filePath
   }))
+  ipcMain.handle('export:pdf', guard(async (e, name: string) => {
+    const r = await dialog.showSaveDialog({ defaultPath: String(name ?? 'report.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (r.canceled || !r.filePath || lock.isLocked()) return null
+    writeFileSync(r.filePath, await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true })); return r.filePath
+  }))
   ipcMain.handle('import:csv', guard(async () => {
     const r = await dialog.showOpenDialog({ filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] })
     if (r.canceled) return 0

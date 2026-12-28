@@ -3,6 +3,7 @@ import { parseDurationSec, parseClock, fmtClockSec, atLocal, fmtDur, durToInput 
 import { interpretSpoken } from '../../core/spoken'
 import { call, useData, ymd, secOfDayLocal, hm } from './hooks'
 import { DirtyCtx, Icon, TimeInput, TOUCH, useToast } from './ui'
+import { Combo, DateInput, Field, TagInput } from './pickers'
 import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; seconds?: number; series_days?: number; running_since?: string | null; presetSession?: { date: string; start: string; end: string }; details?: string | null; impact?: string | null; project?: string | null
@@ -113,7 +114,7 @@ export function EntryForm({ initial, onDone, allowTimer = true, focusSignal, aut
   }
   // unsaved-changes guard for the dialog this form sits in
   const setDirty = useContext(DirtyCtx); const base = useRef<string | null>(null)
-  const snap = JSON.stringify([f, sessions.map(({ key, ...r }) => r)])
+  const snap = JSON.stringify([{ ...f, tags: f.tags.split(',').map(x => x.trim()).filter(Boolean) }, sessions.map(({ key, ...r }) => r)])
   useEffect(() => { if (base.current === null && (!edit || loadedRef.current)) base.current = snap })
   useEffect(() => { if (base.current !== null) setDirty(snap !== base.current) }, [snap])
   const saveRef = useRef(save), timerRef = useRef(startTimer); saveRef.current = save; timerRef.current = startTimer
@@ -126,23 +127,21 @@ export function EntryForm({ initial, onDone, allowTimer = true, focusSignal, aut
     setTimeout(() => { if (e.shiftKey && allowTimer && !edit) timerRef.current(); else saveRef.current() }, 0)   // after the field being edited has committed its value
   }
 
-  const opt = (id: string, xs?: any[]) => <datalist id={id}>{xs?.map(x => <option key={x.id} value={x.name} />)}</datalist>
   const details = <>
     <label className="full">Outcome: what changed because of it?<input value={f.impact} onChange={e => set('impact', e.target.value)} placeholder="Optional, but it writes your next review for you" /></label>
-    <label>Tracked in<input list="dl-s" value={f.source} onChange={e => set('source', e.target.value)} placeholder="Azure DevOps, Teams…" /></label>
+    <Field label="Tracked in"><Combo label="Tracked in" value={f.source} onChange={v => set('source', v)} options={(lists?.sources ?? []).map((s: any) => ({ name: s.name }))} placeholder="Azure DevOps, Teams…" /></Field>
     <label>Ticket or reference<input value={f.ref} onChange={e => set('ref', e.target.value)} placeholder="AB#1234" /></label>
-    <label>Tags, separated by commas<input value={f.tags} onChange={e => set('tags', e.target.value)} /></label>
+    <Field label="Tags"><TagInput value={f.tags} onChange={v => set('tags', v)} options={(lists?.tags ?? []).map((t: any) => t.name)} /></Field>
     <div className="micwrap full"><label>Notes<textarea rows={3} value={f.details} onChange={e => set('details', e.target.value)} /></label><MicButton d={dDet} label="Dictate notes" /></div>
   </>
 
   return (
     <div onKeyDown={onKey}>
-      {opt('dl-p', lists?.projects)}{opt('dl-c', lists?.categories)}{opt('dl-s', lists?.sources)}
       <div className="grid">
         <div className="micwrap full"><label>What did you do?<input ref={titleRef} className="big" {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="A short title" /></label><MicButton d={dTitle} /></div>
-        <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
-        <label>Category<input list="dl-c" value={f.category} onChange={e => set('category', e.target.value)} /></label>
-        {!timed && <><label>Date<input type="date" value={f.date} onChange={e => set('date', e.target.value)} /></label>
+        <Field label="Project"><Combo dot label="Project" value={f.project} onChange={v => set('project', v)} options={lists?.projects ?? []} placeholder="No project" /></Field>
+        <Field label="Category"><Combo dot label="Category" value={f.category} onChange={v => set('category', v)} options={lists?.categories ?? []} placeholder="No category" /></Field>
+        {!timed && <><Field label="Date"><DateInput dots label="Date" value={f.date} onChange={v => set('date', v)} /></Field>
           <label>Duration<input ref={durRef} {...a11y('dur')} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="30m, 1h 5m, 1:01:01" /></label>
           <div className="chips full" role="group" aria-label="Quick durations">{PRESETS.map(p => <button type="button" key={p} className="chip" onClick={() => set('dur', p)}>{p}</button>)}</div></>}
         <div className="full sess">
@@ -150,7 +149,7 @@ export function EntryForm({ initial, onDone, allowTimer = true, focusSignal, aut
             {timed && <b className="right" aria-live="polite">{allComplete ? fmtDur(totalSecs) : '…'}</b>}</div>
           {(initial?.series_days ?? 1) > 1 && <div className="mute small">This work continues over {initial!.series_days} days; all of its times are listed.</div>}
           {sessions.map(r => { const n = rowSecs(r); return <div className="srow" key={r.key}>
-            <input type="date" aria-label="Session date" value={r.date} onChange={e => upd(r.key, { date: e.target.value })} />
+            <DateInput label="Session date" value={r.date} onChange={date => upd(r.key, { date })} />
             <TimeInput value={r.start} onChange={v => upd(r.key, { start: v })} aria-label="Session start, 24-hour" />
             <span aria-hidden="true" className="mute">→</span>
             <TimeInput value={r.end} onChange={v => upd(r.key, { end: v })} disabled={r.running} placeholder={r.running ? 'running' : undefined} aria-label="Session end, 24-hour" />

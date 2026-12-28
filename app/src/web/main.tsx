@@ -5,6 +5,7 @@ import '@fontsource-variable/figtree/wght.css'
 import '../renderer/src/styles.css'
 import { App } from '../renderer/src/App'
 import { Icon, ToastProvider } from '../renderer/src/ui'
+import { Logo } from '../renderer/src/icons'
 import { initTheme } from '../renderer/src/theme'
 
 function Login({ info }: { info: Me }) {
@@ -13,7 +14,7 @@ function Login({ info }: { info: Me }) {
   const go = async (e: React.FormEvent) => { e.preventDefault(); setErr(''); setBusy(true)
     try { await (create ? signup(f.email, f.pw, f.code) : login(f.email, f.pw)); location.reload() } catch (x: any) { setErr(x.message); setBusy(false) } }
   return <main className="login"><form className="card" onSubmit={go}>
-    <img src="/icon.png" alt="" width={48} height={48} /><h1>{create ? 'Create your account' : 'Sign in to Timesheets'}</h1>
+    <Logo size={52} /><h1>{create ? 'Create your account' : 'Sign in to Timesheets'}</h1>
     <label>Email<input type="email" autoComplete="username" required autoFocus value={f.email} onChange={set('email')} /></label>
     <label>Password{create && ' (10 characters or more)'}<input type="password" autoComplete={create ? 'new-password' : 'current-password'} required minLength={create ? 10 : undefined} value={f.pw} onChange={set('pw')} /></label>
     {create && info.signup === 'code' && <label>Setup code (shown where the server was started)<input inputMode="numeric" autoComplete="one-time-code" required value={f.code} onChange={set('code')} /></label>}

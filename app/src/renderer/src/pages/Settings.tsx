@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
-import { call, useData, WEB } from '../hooks'
-import { Chips, Dot, Icon, TimeInput, useToast } from '../ui'
+import { call, WEB } from '../hooks'
+import { parseClock } from '../../../core/time'
+import { Switch } from '../pickers'
+import { Chips, Icon, TimeInput, useToast } from '../ui'
 import { getThemePref, setThemePref, ThemePref } from '../theme'
 import type { VoiceStatus } from '../global'
 import { SyncSettings } from '../SyncSettings'
@@ -17,14 +19,19 @@ function DayPicker({ value, onChange }: { value: string; onChange: (v: string) =
   return <div className="chips" role="group" aria-label="Days">{DAYS.map((d, i) => <button key={d} className={'chip' + (set.has(i + 1) ? ' on' : '')} aria-pressed={set.has(i + 1)} onClick={() => tog(i + 1)}>{d}</button>)}</div>
 }
 
+/** One setting: what it is, what it does, and the control. Everything is saved at once. */
+const Row = ({ label, hint, children, wide }: { label: string; hint?: React.ReactNode; children: React.ReactNode; wide?: boolean }) => <div className={'set' + (wide ? ' wide' : '')}><div><b>{label}</b>{hint && <small>{hint}</small>}</div><div className="setc">{children}</div></div>
+const Group = ({ title, children }: { title: string; children: React.ReactNode }) => <section className="block sets"><h2>{title}</h2>{children}</section>
+/** A time that is saved as soon as it is complete. */
+function Hour({ value, label, onSave }: { value: string; label: string; onSave: (v: string) => void }) { const [v, setV] = useState(value); useEffect(() => setV(value), [value]); return <TimeInput seconds={false} aria-label={label} value={v} onChange={x => { setV(x); const p = parseClock(x); if (p !== null && /^\d\d:\d\d$/.test(x)) onSave(x) }} /> }
+
 export function Settings() {
   const toast = useToast()
   const [tab, setTab] = useState(() => { const t = sessionStorage.getItem('settings-tab') ?? 'general'; sessionStorage.removeItem('settings-tab'); return t })
   useEffect(() => { const h = () => { setTab('sync'); sessionStorage.removeItem('settings-tab') }; window.addEventListener('ts-sync-tab', h); return () => window.removeEventListener('ts-sync-tab', h) }, [])
   const [s, setS] = useState<Record<string, string>>({}); const [rem, setRem] = useState<any[]>([]); const [auto, setAuto] = useState(false)
-  const [lists, reloadLists] = useData<any>('lists'); const [theme, setTheme] = useState<ThemePref>(getThemePref())
+  const [theme, setTheme] = useState<ThemePref>(getThemePref())
   const [sec, setSec] = useState({ hasPin: false, cur: '', next: '', next2: '', msg: '' })
-  const [np, setNp] = useState({ project: '', category: '', source: '' })
   const [vs, setVs] = useState<VoiceStatus | null>(null); const [dl, setDl] = useState<{ name: string; pct: number } | null>(null)
   useEffect(() => { if (WEB) return; window.ts.voice.status().then(setVs); return window.ts.voice.onProgress(p => setDl({ name: p.name, pct: p.pct })) }, [])
   const [bk, setBk] = useState<{ dir: string; last: string | null } | null>(null)
@@ -35,37 +42,32 @@ export function Settings() {
   useEffect(() => { call('getSettings').then(setS); call('listReminders').then(setRem); window.ts.getAutostart().then(setAuto); refreshSec() }, [])
   const put = (k: string, v: string) => { setS(p => ({ ...p, [k]: v })); call('setSetting', k, v) }
   const upd = (id: number, patch: any) => setRem(rem.map(r => r.id === id ? { ...r, ...patch } : r))
-  const saveRem = (r: any) => call('saveReminder', r).then(x => { setRem(x); toast('Reminder saved', { kind: 'ok' }) })
+  const saveRem = (r: any) => call('saveReminder', r).then(setRem).catch(vErr)
 
   return (<><div className="pagehead"><h1>Settings</h1></div>
-    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags'], ['sync', 'Website'], ['account', 'Account']].filter(([k]) => WEB ? k !== 'voice' && k !== 'security' && k !== 'sync' : k !== 'account').map(([k, l]) =>
+    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data and backup'], ['sync', 'Website'], ['account', 'Account']].filter(([k]) => WEB ? k !== 'voice' && k !== 'security' && k !== 'sync' : k !== 'account').map(([k, l]) =>
       <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
-    {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
-      <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: WEB ? 'Follow this device' : 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
-      {!WEB && <label>Away detection: ask after (minutes of no keyboard or mouse; 0 = off)<input type="number" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} />
-        <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>}
-      <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
-      <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
-      {!WEB && <><label>Quick-add shortcut (global)<input value={s.hotkey_quick ?? 'Control+Alt+L'} onChange={e => put('hotkey_quick', e.target.value)} /></label>
-      <label>Start / stop timer shortcut (global)<input value={s.hotkey_timer ?? 'Control+Alt+T'} onChange={e => put('hotkey_timer', e.target.value)} /></label>
-      <label>Switch task shortcut (global)<input value={s.hotkey_switch ?? 'Control+Alt+S'} onChange={e => put('hotkey_switch', e.target.value)} /></label>
-      <div className="row full"><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer && r.switch ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick-add', !r.timer && 'timer', !r.switch && 'switch task'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer && r.switch ? 'ok' : 'bad' }) }}>Apply shortcuts</button>
-        <span className="mute small">Format: Control+Alt+L, Control+Shift+T, F9 …</span></div>
-      <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></>}</div>}
+    {tab === 'general' && <><Group title="Your working day">
+        <Row label="Hours per day" hint="Your target. Used for what is still to go, the week and the too-full warning."><input type="number" className="num" aria-label="Hours per day" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /><span className="mute">hours</span></Row>
+        <Row label="Workdays" hint="Other days have no target."><DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></Row>
+        <Row label="Hours on the calendar" hint="It grows by itself when you worked earlier or later. New plans start from the first hour."><Hour label="Calendar starts at" value={s.day_start || '09:00'} onSave={v => put('day_start', v)} /><span className="mute">to</span><Hour label="Calendar ends at" value={s.day_end || '18:00'} onSave={v => put('day_end', v)} /></Row>
+        <Row label="Warn when a day is too full" hint="Adds up what is planned and due, and tells you when it does not fit. It never stops you."><Switch label="Warn when a day is too full" on={s.full_warning !== '0'} onChange={v => put('full_warning', v ? '1' : '0')} /></Row></Group>
+      <Group title="Look"><Row label="Theme"><Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: WEB ? 'Follow this device' : 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></Row></Group>
+      {!WEB && <><Group title="On this PC"><Row label="Start with Windows" hint="Needed for reminders after a restart."><Switch label="Start with Windows" on={auto} onChange={async v => setAuto(await window.ts.setAutostart(v))} /></Row>
+          <Row label="Ask when you were away" hint="After this many minutes without keyboard or mouse, you choose what that time was. Only while you are checked in. Calls and reading have no input, so raise it if it asks too often; 0 turns it off."><input type="number" className="num" aria-label="Minutes away before it asks" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} /><span className="mute">minutes</span></Row></Group>
+        <Group title="Shortcuts that work in every program">{([['hotkey_quick', 'Quick add', 'Control+Alt+L'], ['hotkey_timer', 'Start or stop the timer', 'Control+Alt+T'], ['hotkey_switch', 'Switch task', 'Control+Alt+S']] as const).map(([k, l, d]) => <Row key={k} label={l}><input className="keys" aria-label={l} value={s[k] ?? d} onChange={e => put(k, e.target.value)} /></Row>)}
+          <div className="set"><small className="mute">Written like Control+Alt+L, Control+Shift+T or F9.</small><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer && r.switch ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick add', !r.timer && 'timer', !r.switch && 'switch task'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer && r.switch ? 'ok' : 'bad' }) }}>Apply shortcuts</button></div></Group></>}</>}
 
     {tab === 'reminders' && WEB && <WebNotify />}
     {tab === 'reminders' && !WEB && <div className="card row"><button className="btn" onClick={async () => { const r = await window.ts.testNotification(); toast(r.ok ? 'Test notification sent. Did it appear?' : 'Notification problem: ' + r.error, { kind: r.ok ? 'ok' : 'bad' }) }}>Send test notification</button>
       <span className="mute small">Windows only shows reminders for the installed app (it needs its Start-menu shortcut). Use this to check.</span></div>}
-    {tab === 'reminders' && rem.map(r => <div className="card" key={r.id}>
-      <div className="row"><label className="inline"><input type="checkbox" checked={!!r.is_enabled} onChange={e => { const n = { ...r, is_enabled: e.target.checked ? 1 : 0 }; upd(r.id, n); saveRem(n) }} /><b>{KINDS[r.kind] ?? r.kind}</b></label>
-        <span className="mute small">{describe(r)}</span></div>
-      <div className="row" style={{ marginTop: 10 }}>
-        <label style={{ width: 280 }}>Message<input value={r.label ?? ''} onChange={e => upd(r.id, { label: e.target.value })} /></label>
-        {r.time_local !== null && <label>Time (24-hour)<TimeInput seconds={false} value={r.time_local} onChange={v => upd(r.id, { time_local: v })} /></label>}
-        {r.interval_min !== null && <label style={{ width: 120 }}>Every (min)<input type="number" min={5} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} /></label>}
-        <label>Days<DayPicker value={r.weekdays} onChange={v => upd(r.id, { weekdays: v })} /></label>
-        <button className="btn right" onClick={() => saveRem(r)}>Save</button></div></div>)}
+    {tab === 'reminders' && <Group title="Remind me">{rem.map(r => { const now = (patch: any) => { upd(r.id, patch); saveRem({ ...r, ...patch }) }
+      return <div className={'remrow' + (r.is_enabled ? '' : ' offr')} key={r.id}><Switch label={`${KINDS[r.kind] ?? r.kind}`} on={!!r.is_enabled} onChange={v => now({ is_enabled: v ? 1 : 0 })} /><div className="grow"><b>{KINDS[r.kind] ?? r.kind}</b> <span className="mute small">{describe(r)}</span>
+        {!!r.is_enabled && <div className="remed"><label className="grow">Message<input value={r.label ?? ''} onChange={e => upd(r.id, { label: e.target.value })} onBlur={() => saveRem(r)} /></label>
+          {r.time_local !== null && <div className="fld"><span aria-hidden="true">Time</span><Hour label={`${KINDS[r.kind] ?? r.kind}: time`} value={r.time_local} onSave={v => v !== r.time_local && now({ time_local: v })} /></div>}
+          {r.interval_min !== null && <label>Every (minutes)<input type="number" className="num" min={5} value={r.interval_min} onChange={e => upd(r.id, { interval_min: +e.target.value })} onBlur={() => saveRem(r)} /></label>}
+          <div className="fld"><span aria-hidden="true">Days</span><DayPicker value={r.weekdays} onChange={v => now({ weekdays: v })} /></div></div>}</div></div> })}</Group>}
 
     {tab === 'voice' && <div className="card">
       <p style={{ marginTop: 0 }}>Click the <Icon name="mic" size={14} /> next to a title or details field (or press <kbd>Ctrl</kbd>+<kbd>M</kbd>) and speak.
@@ -116,15 +118,5 @@ export function Settings() {
         <button className="btn" onClick={() => window.ts.restoreBackup().then(p => { if (p) { toast('Backup restored. Your previous data was saved as ' + p, { kind: 'ok' }); call('getSettings').then(setS); call('listReminders').then(setRem); refreshSec(); refreshBk() } }).catch(vErr)}>Restore a backup…</button>
         <button className="btn" onClick={async () => toast(`Imported ${await window.ts.importCsv()} rows from the old log.csv`, { kind: 'ok' })}>Import old log.csv</button>
         <span className="mute small">Backs up by itself every hour while the app is open (one file per day, last 14 days kept).{bk && <> Last backup: <b>{bk.last ? new Date(bk.last).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short', hour12: false }) : 'none yet'}</b> in {bk.dir}</>}</span></div></div>}
-
-    {tab === 'lists' && <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(280px,100%),1fr))' }}>
-      {(['project', 'category', 'source'] as const).map(t => <div className="card" key={t}><b style={{ textTransform: 'capitalize' }}>{t === 'source' ? 'Tracked in' : t + 's'}</b>
-        <div style={{ margin: '10px 0' }}>{lists?.[t === 'category' ? 'categories' : t + 's']?.map((x: any) => <div key={x.id} className="row" style={{ gap: 8, marginBottom: 4 }}>
-          {t !== 'source' ? <input type="color" aria-label={`Colour for ${x.name}`} value={x.color || '#5aa2ff'} style={{ width: 30, padding: 1, minHeight: 28 }} onChange={e => call('setColor', t, x.id, e.target.value).then(reloadLists)} /> : <Dot />}
-          <span className="grow">{x.name}</span>
-          <button className="iconbtn danger" aria-label={`Archive ${x.name}`} title="Archive" onClick={() => call('archiveLookup', t, x.id).then(() => { reloadLists(); toast(`Archived ${x.name}`, { undo: () => call('unarchiveLookup', t, x.id).then(reloadLists) }) })}><Icon name="x" size={14} /></button></div>)}</div>
-        <div className="row"><input className="grow" value={np[t]} aria-label={`New ${t}`} onChange={e => setNp({ ...np, [t]: e.target.value })} placeholder={`New ${t}`}
-          onKeyDown={e => e.key === 'Enter' && np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })} />
-          <button className="btn" onClick={() => np[t].trim() && call('addLookup', t, np[t]).then(() => { setNp({ ...np, [t]: '' }); reloadLists() })}>Add</button></div></div>)}</div>}
   </>)
 }

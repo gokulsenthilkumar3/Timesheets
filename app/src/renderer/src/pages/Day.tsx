@@ -1,39 +1,14 @@
 import { useEffect, useState } from 'react'
 import { fmtDur, parseClock, atLocal, fmtClockSec } from '../../../core/time'
-import { DayTimeline } from '../DayTimeline'
+import { BreakModal, PlanModal, TimeGrid } from '../TimeGrid'
+import { DateInput } from '../pickers'
+import { LoadBanner } from './Today'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
 import { call, useData, clock, clockS, hm, hms, fmtDate, ymd, reportError } from '../hooks'
 import { Dot, Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
 const shift = (s: string, n: number) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return ymd(d) }
-const BREAK_LABELS = ['Lunch', 'Break', 'Tea / coffee', 'Walk', 'Personal']
-
-function BreakModal({ date, brk, preset, onClose, onSaved }: { date: string; brk?: any; preset?: { start: string; end: string }; onClose: () => void; onSaved: () => void }) {
-  const toast = useToast()
-  const [label, setLabel] = useState(brk?.label ?? 'Lunch')
-  const [st, setSt] = useState(brk ? clockS(brk.start_at) : preset?.start ?? ''); const [en, setEn] = useState(brk?.end_at ? clockS(brk.end_at) : preset?.end ?? '')
-  const [err, setErr] = useState('')
-  const save = async () => {
-    const a = parseClock(st), b = en ? parseClock(en) : null
-    if (a == null) return setErr('Start must be a 24-hour time, e.g. 14:00 or 14:00:30.')
-    if (en && b == null) return setErr('End must be a 24-hour time (or leave it empty if the break is still going).')
-    if (b != null && b <= a) return setErr('A break must end after it starts.')
-    try { await call('saveBreak', { id: brk?.id, date, label, start_at: atLocal(date, a).toISOString(), end_at: b != null ? atLocal(date, b).toISOString() : null }); toast('Break saved', { kind: 'ok' }); onSaved(); onClose() }
-    catch (e: any) { setErr(String(e.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) }
-  }
-  const remove = async () => { await call('deleteBreak', brk.id); toast('Break removed'); onSaved(); onClose() }
-  return <Modal title={brk ? 'Edit break' : 'Add break'} onClose={onClose} width={460}>
-    <div className="grid" onKeyDown={e => e.key === 'Enter' && (e.preventDefault(), setTimeout(save, 0))}>
-      <label className="full">What was it<input list="dl-brk" value={label} onChange={e => setLabel(e.target.value)} /></label>
-      <datalist id="dl-brk">{BREAK_LABELS.map(l => <option key={l} value={l} />)}</datalist>
-      <label>From (24-hour)<TimeInput value={st} onChange={setSt} aria-label="Break start" /></label>
-      <label>To (24-hour)<TimeInput value={en} onChange={setEn} aria-label="Break end" placeholder="still on" /></label></div>
-    {err && <div role="alert" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
-    <div className="row" style={{ marginTop: 12 }}><button className="btn pri" onClick={save}>Save break</button>
-      {brk && <button className="btn bad" onClick={remove}><Icon name="trash" /> Remove</button>}<span className="mute small">Breaks are subtracted from your present time.</span></div>
-  </Modal>
-}
 
 function TimesModal({ date, day, onClose, onSaved }: { date: string; day: any; onClose: () => void; onSaved: () => void }) {
   const toast = useToast()
@@ -78,39 +53,41 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
   const isToday = date === ymd()
   useEffect(() => { if (!isToday) return; const i = setInterval(reload, 15_000); return () => clearInterval(i) }, [isToday, date])
   const entry = (id: number) => day?.entries.find((e: any) => e.id === id)
-  const T = log?.totals
+  const T = log?.totals, ahead = date > ymd(); const [plan, setPlan] = useState(false)
 
   return (<>
     <div className="pagehead"><h1>{new Date(date + 'T00:00').toLocaleDateString([], { weekday: 'long' })}<span className="sub">{new Date(date + 'T00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}</span></h1>
       <div className="right row">
-        <button className="iconbtn" aria-label="Previous day" onClick={() => onDate(shift(date, -1))}><Icon name="chevL" /></button>
-        <input type="date" aria-label="Pick a date" value={date} max={ymd()} onChange={e => e.target.value && onDate(e.target.value)} />
-        <button className="iconbtn" aria-label="Next day" disabled={date >= ymd()} onClick={() => onDate(shift(date, 1))}><Icon name="chevR" /></button>
+        <div className="stepper"><button className="iconbtn" aria-label="Previous day" onClick={() => onDate(shift(date, -1))}><Icon name="chevL" /></button>
+        <DateInput label="Day" dots value={date} onChange={onDate} />
+        <button className="iconbtn" aria-label="Next day" onClick={() => onDate(shift(date, 1))}><Icon name="chevR" /></button></div>
         <button className="btn" disabled={isToday} onClick={() => onDate(ymd())}>Today</button></div></div>
 
+    <LoadBanner date={date} />
     {log && <>
-      <div className="stats">
+      {!ahead && <div className="stats">
         <div className="stat"><span>Checked in</span><b>{clock(log.day?.checkin_at)}</b>
           <small>{log.day?.checkout_at ? `out ${clock(log.day.checkout_at)}` : log.day?.checkin_at ? 'still in' : ''} <button className="link" onClick={() => setTimes(true)}>edit</button></small></div>
         <div className="stat"><span>Worked</span><b>{hm((T.workedSec + T.manualSec) / 60)}</b><small>{T.manualSec ? `${hms(T.manualSec / 60)} without times` : ''}</small></div>
         <div className="stat"><span>Breaks</span><b>{hms(T.breakSec / 60)}</b></div>
         <div className="stat"><span>Not logged</span><b style={{ color: T.gapSec > 1800 ? 'var(--warn)' : undefined }}>{hms(T.gapSec / 60)}</b></div>
-        <div className="stat"><span>Present</span><b>{hm(T.presentSec / 60)}</b></div></div>
+        <div className="stat"><span>Present</span><b>{hm(T.presentSec / 60)}</b></div></div>}
 
       {log.shared.map((g: any) => <SharedCard key={g.tasks.map((t: any) => t.id).join('-')} g={g} onSaved={reload} />)}
       {log.clashes > 0 && <div className="banner"><Icon name="alert" /><span><b>Some work overlaps a break</b> (marked “during a break” below). It still counts as worked; adjust the times if that is not what you meant.</span></div>}
-      <div className="split day"><aside className="side" aria-label="Calendar of the day"><DayTimeline log={log} onEdit={id => { const e = entry(id); if (e) setEdit(e) }} onAdd={(start, end) => setAdd({ start, end })} onBreak={i => setBrk({ b: { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })} /></aside><div className="block">
+      <div className="split day"><aside className="side" aria-label="Calendar of the day"><TimeGrid from={date} onChanged={reload} /></aside><div className="block">
       <div className="bhead">
-        <h2>Step by step</h2>
+        <h2>{ahead ? 'Nothing has happened yet' : 'Step by step'}</h2>
         <span className="right row">
-          <button className="btn" onClick={() => setAdd({ start: '', end: '' })}><Icon name="plus" /> Work</button>
-          <button className="btn" onClick={() => setBrk({})}><Icon name="coffee" /> Break</button></span></div>
+          {date >= ymd() && <button className="btn" onClick={() => setPlan(true)}><Icon name="calPlus" /> Plan</button>}
+          {!ahead && <><button className="btn" onClick={() => setAdd({ start: '', end: '' })}><Icon name="plus" /> Work</button>
+          <button className="btn" onClick={() => setBrk({})}><Icon name="coffee" /> Break</button></>}</span></div>
 
-      {!log.items.length && !log.manual.length ? <Empty icon="clock" title="Nothing recorded on this day" hint="Click a time in the calendar, or drag over it, to log what you did." /> :
+      {ahead ? <Empty icon="calPlus" title="Plan this day" hint="Drag over the calendar to set time aside for a task. A plan never counts as worked time." /> : !log.items.length && !log.manual.length ? <Empty icon="clock" title="Nothing recorded on this day" hint="Click a time in the calendar, or drag over it, to log what you did." /> :
         <ol className="dlog" aria-label="Timeline, earliest first">
           {log.items.map((i: any, k: number) => {
             const t = <span className="tm">{clockS(i.start)}{i.end ? <> <span aria-hidden="true">→</span><span className="sr"> to </span> {clockS(i.end)}</> : i.running ? <> → now</> : ''}</span>
-            if (i.kind === 'checkin' || i.kind === 'checkout') return <li key={k} className="dmark"><span className="tm">{clockS(i.start)}</span><span className="mute"><Icon name={i.kind === 'checkin' ? 'play' : 'check'} size={13} /> {i.kind === 'checkin' ? 'Checked in' : 'Checked out'}</span></li>
+            if (i.kind === 'checkin' || i.kind === 'checkout') return <li key={k} className="dmark"><span className="tm">{clockS(i.start)}</span><span className="mute"><Icon name={i.kind === 'checkin' ? 'login' : 'logout'} size={13} /> {i.kind === 'checkin' ? 'Checked in' : 'Checked out'}</span></li>
             if (i.kind === 'gap') return <li key={k} className="dgap">{t}<span className="dd">{fmtDur(i.seconds)}</span>
               <span className="mute">Not logged</span>
               <span className="acts2"><button className="link" onClick={() => setAdd({ start: clockS(i.start), end: clockS(i.end) })}>Log work</button>
@@ -132,7 +109,7 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); reload() }} /></Modal>}
     {add && <Modal title={`Add work · ${fmtDate(date)}`} onClose={() => setAdd(null)}><EntryForm initial={{ local_date: date, presetSession: { date, start: add.start, end: add.end } }} allowTimer={false} onDone={() => { setAdd(null); reload() }} /></Modal>}
     {brk && <BreakModal date={date} brk={brk.b} preset={brk.preset} onClose={() => setBrk(null)} onSaved={reload} />}
+    {plan && <PlanModal p={{ local_date: date, start_min: 540, end_min: 600 }} onClose={() => setPlan(false)} onSaved={reload} />}
     {times && <TimesModal date={date} day={log?.day} onClose={() => setTimes(false)} onSaved={reload} />}
   </>)
 }
-export { reportError }

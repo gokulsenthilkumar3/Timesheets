@@ -46,6 +46,10 @@ describe('plan', () => {
     api.savePlan({ id, start_min: 900, end_min: 960 }); expect(() => api.logPlan(id)).toThrow('not over'); api.startPlan(id); expect(api.today().running!.task_id).toBe(t.id)
     api.deleteTask(t.id); expect(api.listPlan(T, T)).toEqual([]); api.restoreTask(t.id); expect(api.listPlan(T, T)).toHaveLength(1)
   })
+  it('planning a task takes the first free time, as long as its estimate', () => {
+    api.savePlan({ title: 'Call', local_date: T, start_min: 870, end_min: 900 }); expect(api.planTask(task().id, T)).toMatchObject({ start_min: 900, end_min: 1020 }); expect(api.planTask(task({ title: 'S', estimate_min: 20 }).id, T)).toMatchObject({ start_min: 840, end_min: 870 })
+    expect(api.planTask(task({ title: 'N', estimate_min: null }).id, '2026-12-29')).toMatchObject({ start_min: 540, end_min: 600 }); const c = api.listCalendar(T, 2); const n = c.days[0].plan.find(b => b.title === 'S')!; expect([c.days.map(d => d.plan.length), c.start, c.days[0].load.needMin]).toEqual([[3, 1], 540, 170]); api.postponeTask(n.task_id, T); expect(api.listPlan('2026-12-29', '2026-12-29').map(b => b.title).sort()).toEqual(['N', 'S'])
+  })
   it('refuses bad blocks and personal tasks', () => {
     expect(() => api.savePlan({ title: 'A', local_date: T, start_min: 60, end_min: 60 })).toThrow('end after'); expect(() => api.savePlan({ title: ' ', local_date: T, start_min: 60, end_min: 90 })).toThrow('title'); expect(() => api.savePlan({ title: 'A', local_date: '2026-02-31', start_min: 60, end_min: 90 })).toThrow('valid date')
     expect(() => api.savePlan({ task_id: task({ is_personal: true }).id, local_date: T, start_min: 60, end_min: 90 })).toThrow('Personal')

@@ -3,6 +3,11 @@ import { fmtDur } from '../../core/time'
 import { call, clock, openDay } from './hooks'
 import { Icon, Tag, useToast } from './ui'
 
+/** The ticket, as a link when its tool has an address (Projects & tags, Tracked in). */
+function Ticket({ e }: { e: any }) {
+  const n = /\d+/.exec(e.external_ref)?.[0] ?? '', url = e.source_url && e.source_url.replace('{ref}', encodeURIComponent(e.external_ref)).replace('{number}', n)
+  return url?.startsWith('https://') ? <a href={url} target="_blank" rel="noreferrer" onClick={x => x.stopPropagation()}>{e.external_ref} <Icon name="open" size={11} /></a> : <span>{e.external_ref}</span>
+}
 /**
  * One entry in a list. Semantics: a plain row; the TITLE is the only "open/edit" button (keyboard + screen reader),
  * and Star / Edit / Delete are sibling buttons. Clicking elsewhere on the row is a mouse convenience only.
@@ -26,7 +31,7 @@ export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e:
         {trash ? <div className="t">{e.title}</div>
           : <button className="rowtitle" onClick={ev => { ev.stopPropagation(); onEdit?.(e) }}><span className="sr">Edit </span>{e.title}</button>}
         {e.impact && <div className="imp">→ {e.impact}</div>}
-        <div className="facts">{e.project && <Tag color={e.project_color}>{e.project}</Tag>}{e.category && <span>{e.category}</span>}{e.source && <span>{e.source}</span>}{e.external_ref && <span>{e.external_ref}</span>}{e.tags && e.tags.split(',').map((t: string) => <span key={t}>#{t}</span>)}
+        <div className="facts">{e.project && <Tag color={e.project_color}>{e.project}</Tag>}{e.category && <span>{e.category}</span>}{e.source && <span>{e.source}</span>}{e.external_ref && <Ticket e={e} />}{e.tags && e.tags.split(',').map((t: string) => <span key={t}>#{t}</span>)}
           {bg && <span title="Runs beside your work and adds no hours">background</span>}{!!e.is_achievement && <span className="star"><Icon name="star" size={11} fill /> achievement</span>}</div>
       </div>
       <div className="etime">
@@ -40,7 +45,7 @@ export function EntryRow({ e, onEdit, trash, onChanged }: { e: any; onEdit?: (e:
         {trash ? <button className="btn" onClick={() => call('restoreEntry', e.id).then(() => onChanged?.())}><Icon name="undo" /> Restore</button> : <>
           {!running && <button className="iconbtn play" title="Continue now" aria-label={`Continue ${e.title}`} onClick={cont}><Icon name="play" fill size={14} /></button>}
           <button className="iconbtn moreacts" aria-expanded={more} aria-label={`More for ${e.title}`} onClick={() => setMore(!more)}><Icon name="more" /></button>
-          <button className="iconbtn" title="Show this day hour by hour" aria-label={`Open ${e.local_date} day log`} onClick={() => openDay(e.local_date)}><Icon name="calendar" /></button>
+          <button className="iconbtn" title="Show this day hour by hour" aria-label={`Open ${e.local_date} day log`} onClick={() => openDay(e.local_date)}><Icon name="day" /></button>
           {!bg && <button className={'iconbtn' + (e.is_pinned ? ' on' : '')} aria-label={`Pin ${e.title} `} title="Pin: offer it first in the bar at the top" onClick={pin}><Icon name="pin" fill={!!e.is_pinned} /></button>}
           <button className={'iconbtn' + (e.is_achievement ? ' on' : '')} aria-pressed={!!e.is_achievement} aria-label="Achievement" title="Mark as achievement" onClick={star}><Icon name="star" fill={!!e.is_achievement} /></button>
           <button className="iconbtn" title="Edit" aria-label={`Edit ${e.title}`} onClick={() => onEdit?.(e)}><Icon name="edit" /></button>

@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { durToInput, fmtDur, parseDurationSec } from '../../core/time'
 import { call, clock, fmtDate, useData } from './hooks'
+import { ColorInput, Combo, DateInput, Field, TagInput } from './pickers'
 import { DirtyCtx, Icon, Modal, TimeInput, TOUCH, useToast } from './ui'
 
 export const PRIORITIES: [number, string, string][] = [[3, 'High', 'var(--bad)'], [2, 'Medium', 'var(--warn)'], [1, 'Low', 'var(--mute)'], [0, 'No priority', 'var(--mute)']]
@@ -23,7 +24,7 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
   const [subs, setSubs] = useState<Sub[]>(() => (t.subtasks ?? []).map((s: any) => ({ key: ++subKey, title: s.title, is_done: !!s.is_done }))); const [sub, setSub] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v })); const input = (k: keyof typeof f) => ({ value: f[k] as string, onChange: (e: any) => set(k, e.target.value) })
   useEffect(() => { if (!TOUCH) first.current?.focus() }, [])
-  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([f, subs, sub]); const base = useRef(snap); const [typing, setTyping] = useState(false); useEffect(() => { setDirty(typing || snap !== base.current) }, [snap, typing])
+  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([{ ...f, tags: f.tags.split(',').map((x: string) => x.trim()).filter(Boolean) }, subs, sub]); const base = useRef(snap); const [typing, setTyping] = useState(false); useEffect(() => { setDirty(typing || snap !== base.current) }, [snap, typing])
   const addSub = () => { if (sub.trim()) { setSubs(s => [...s, { key: ++subKey, title: sub.trim(), is_done: false }]); setSub('') } }
   async function save() {
     if (busy) return; setErr('')
@@ -37,23 +38,22 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   const del = () => call('deleteTask', t.id).then(() => { toast('Task deleted', { undo: () => call('restoreTask', t.id) }); onDone() }).catch(e => setErr(errText(e)))
-  const spent = (t.time ?? []).reduce((s: number, x: any) => s + x.seconds, 0); const dl = (id: string, xs: string[]) => <datalist id={id}>{xs.map(x => <option key={x} value={x} />)}</datalist>
+  const spent = (t.time ?? []).reduce((s: number, x: any) => s + x.seconds, 0);
   return <form onSubmit={e => { e.preventDefault(); save() }} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); save() } }}>
-    {dl('tk-p', lists.projects.map((x: any) => x.name))}{dl('tk-c', lists.categories.map((x: any) => x.name))}{dl('tk-who', people)}
     <div className="grid">
       <label className="full">Task<input ref={first} {...input('title')} placeholder="What needs to be done?" /></label>
       <label>Status<select value={f.status_id} onChange={e => set('status_id', +e.target.value)}>{statuses.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
       <label>Priority<select value={f.priority} onChange={e => set('priority', +e.target.value)}>{PRIORITIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label>Due date<input type="date" {...input('due_date')} /></label>
+      <Field label="Due date"><DateInput future clear label="Due date" value={f.due_date} onChange={v => set('due_date', v)} /></Field>
       <label>Due time (alerts you)<TimeInput seconds={false} value={f.due_time} onChange={v => set('due_time', v)} disabled={!f.due_date} aria-label="Due time, 24-hour" /></label>
       <label>Repeats<select {...input('repeats')}><option value="">Never</option><option value="daily">Every day</option><option value="weekdays">Monday to Friday</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label>
       <label>Estimate<input {...input('estimate')} placeholder="2h, 30m" /></label>
-      <label>Project<input list="tk-p" {...input('project')} /></label>
-      <label>Category<input list="tk-c" {...input('category')} /></label>
+      <Field label="Project"><Combo dot label="Project" value={f.project} onChange={v => set('project', v)} options={lists.projects} placeholder="No project" /></Field>
+      <Field label="Category"><Combo dot label="Category" value={f.category} onChange={v => set('category', v)} options={lists.categories} placeholder="No category" /></Field>
       <label>Ticket / ref<input {...input('external_ref')} placeholder="AB#1234" /></label>
-      <label>Who does it?<input list="tk-who" {...input('assignee')} placeholder="Me" /></label>
-      <label>Who asked for it?<input list="tk-who" {...input('created_by')} placeholder="Me" /></label>
-      <label>Tags (comma separated)<input {...input('tags')} /></label>
+      <Field label="Who does it?"><Combo label="Who does it?" value={f.assignee} onChange={v => set('assignee', v)} options={people.map(name => ({ name }))} placeholder="Me" plain /></Field>
+      <Field label="Who asked for it?"><Combo label="Who asked for it?" value={f.created_by} onChange={v => set('created_by', v)} options={people.map(name => ({ name }))} placeholder="Me" plain /></Field>
+      <Field label="Tags"><TagInput value={f.tags} onChange={v => set('tags', v)} options={lists.tags.map((x: any) => x.name)} /></Field>
       <label className="full">Notes<textarea rows={3} {...input('notes')} /></label>
     </div>
     <fieldset className="subs"><legend>Subtasks{subs.length > 0 && ` (${subs.filter(s => s.is_done).length}/${subs.length})`}</legend>
@@ -104,7 +104,7 @@ export function StatusEditor({ statuses, onClose }: { statuses: Status[]; onClos
   const save = () => call('saveTaskStatuses', l.map(({ id, isNew, name, color, kind }) => ({ id: isNew ? undefined : id, name, color, kind }))).then(onClose).catch(e => setErr(errText(e)))
   return <Modal title="Board columns" onClose={onClose} width={560}>
     {l.map((s, i) => <div className="strow" key={s.key}>
-      <input type="color" aria-label={`Colour of ${s.name || 'the new column'}`} value={s.color} onChange={e => up(s.key, { color: e.target.value })} /><input aria-label="Column name" value={s.name} onChange={e => up(s.key, { name: e.target.value })} />
+      <ColorInput label={`Colour of ${s.name || 'the new column'}`} value={s.color} onChange={color => up(s.key, { color })} /><input aria-label="Column name" value={s.name} onChange={e => up(s.key, { name: e.target.value })} />
       <select aria-label={`Meaning of ${s.name}`} value={s.kind} onChange={e => up(s.key, { kind: e.target.value as Status['kind'] })}><option value="todo">Not started / waiting</option><option value="doing">Being worked on</option><option value="done">Finished</option></select>
       <span className="row stbtn"><button className="iconbtn" aria-label={`Move ${s.name} left`} disabled={!i} onClick={() => mv(i, -1)}><Icon name="chevL" /></button><button className="iconbtn" aria-label={`Move ${s.name} right`} disabled={i === l.length - 1} onClick={() => mv(i, 1)}><Icon name="chevR" /></button>
         <button className="iconbtn danger" aria-label={`Remove ${s.name}`} onClick={() => setL(x => x.filter(y => y.key !== s.key))}><Icon name="trash" /></button></span></div>)}

@@ -1,27 +1,27 @@
 import { useEffect, useRef, useState } from 'react'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
-import { useData, daysAgo, ymd, hm, fmtDate, openDay } from '../hooks'
+import { useData, hm, fmtDate, openDay } from '../hooks'
+import { period, Range, RangeInput } from '../pickers'
 import { Empty, Icon, Modal, Pop } from '../ui'
 
-const PRESETS = [{ v: 'today', label: 'Today' }, { v: '7', label: 'Last 7 days' }, { v: '30', label: 'Last 30 days' }, { v: '90', label: 'Last 90 days' }, { v: 'year', label: 'This year' }, { v: 'all', label: 'All time' }]
 const LIMIT = 1000
-const range = (p: string) => p === 'today' ? [ymd(), ymd()] : p === 'year' ? [`${new Date().getFullYear()}-01-01`, ymd()] : p === 'all' ? ['', ''] : [daysAgo(+p), ymd()]
 
 export function Entries() {
-  const [preset, setPreset] = useState('30')
-  const [f, setF] = useState({ q: '', project: '', category: '', source: '', starred: false, trash: false })
-  const [from, to] = range(preset)
+  const [asked] = useState(() => { const x = JSON.parse(sessionStorage.getItem('entries') ?? 'null'); sessionStorage.removeItem('entries'); return x })
+  const [when, setWhen] = useState<Range>(asked ? (asked.from ? { k: 'custom', from: asked.from, to: asked.to } : { k: 'all', from: '', to: '' }) : period('30'))
+  const [f, setF] = useState<{ q: string; project: string; category: string; source: string; tag: string; starred: boolean; trash: boolean }>({ q: '', project: '', category: '', source: '', tag: '', starred: false, trash: false, ...(asked && { project: asked.project ?? '', category: asked.category ?? '', source: asked.source ?? '', tag: asked.tag ?? '' }) })
+  const { from, to } = when
   const [rows, reload] = useData<any[]>('listEntries', { ...f, from, to, limit: LIMIT })
   const [lists] = useData<any>('lists')
   const [edit, setEdit] = useState<any>(null); const [adding, setAdding] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const PAGE = 150; const [shown, setShown] = useState(PAGE)
-  useEffect(() => setShown(PAGE), [preset, f])
+  useEffect(() => setShown(PAGE), [when, f])
   useEffect(() => { const h = () => search.current?.focus(); window.addEventListener('ts-focus-search', h); return () => window.removeEventListener('ts-focus-search', h) }, [])
   const set = (k: string, v: any) => setF(p => ({ ...p, [k]: v }))
   const total = rows?.reduce((s, e) => s + e.minutes, 0) ?? 0
-  const sel = (k: 'project' | 'category' | 'source', label: string, items?: any[]) =>
+  const sel = (k: 'project' | 'category' | 'source' | 'tag', label: string, items?: any[]) =>
     <select aria-label={label} value={f[k]} onChange={e => set(k, e.target.value)}><option value="">{label}</option>{items?.map(i => <option key={i.id}>{i.name}</option>)}</select>
   const days: Record<string, any[]> = {}; rows?.slice(0, shown).forEach(e => (days[e.local_date] ??= []).push(e))
   return (<>
@@ -29,10 +29,11 @@ export function Entries() {
       <button className="btn pri right" onClick={() => setAdding(true)}><Icon name="plus" /> Add entry</button></div>
     <div className="tbar">
       <div className="esearch"><Icon name="search" /><input ref={search} aria-label="Search entries" placeholder="Search titles, notes, outcomes" value={f.q} onChange={e => set('q', e.target.value)} /></div>
-      <div className="tools"><select aria-label="Period" value={preset} onChange={e => setPreset(e.target.value)}>{PRESETS.map(p => <option key={p.v} value={p.v}>{p.label}</option>)}</select>
-        <Pop label="Filter" icon="filter" count={+!!f.project + +!!f.category + +!!f.source}>{sel('project', 'All projects', lists?.projects)}{sel('category', 'All categories', lists?.categories)}{sel('source', 'All tools', lists?.sources)}</Pop>
+      <div className="tools"><RangeInput all value={when} onChange={setWhen} />
+        <Pop label="Filter" icon="filter" count={+!!f.project + +!!f.category + +!!f.source + +!!f.tag}>{sel('project', 'All projects', lists?.projects)}{sel('category', 'All categories', lists?.categories)}{sel('source', 'All tools', lists?.sources)}{sel('tag', 'All tags', lists?.tags)}{(f.project || f.category || f.source || f.tag) && <button className="link" onClick={() => setF(p => ({ ...p, project: '', category: '', source: '', tag: '' }))}>Clear filters</button>}</Pop>
         <button className={'btn quiet' + (f.starred ? ' on' : '')} aria-label="Achievements" aria-pressed={f.starred} onClick={() => set('starred', !f.starred)}><Icon name="star" size={14} fill={f.starred} /> <span className="tl">Achievements</span></button>
         <button className={'btn quiet' + (f.trash ? ' on' : '')} aria-label="Trash" aria-pressed={f.trash} onClick={() => set('trash', !f.trash)}><Icon name="trash" size={14} /> <span className="tl">Trash</span></button></div></div>
+    {(f.project || f.category || f.source || f.tag) && <div className="row active">{(['project', 'category', 'source', 'tag'] as const).filter(k => f[k]).map(k => <button key={k} className="chip on" title="Remove this filter" onClick={() => set(k, '')}>{f[k]} <Icon name="x" size={12} /></button>)}</div>}
     {rows && rows.length >= LIMIT && <div className="banner"><Icon name="alert" /> Showing the newest {LIMIT} entries. Narrow the date range or filters to see the rest (reports and CSV export include everything).</div>}
     {!rows?.length ? <div><Empty icon="search" title={f.trash ? 'Trash is empty' : 'No entries match'} hint="Try a wider date range or clear the filters." /></div> :
       Object.entries(days).map(([date, es]) => <section className="block" key={date}>

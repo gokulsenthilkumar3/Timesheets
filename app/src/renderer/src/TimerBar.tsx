@@ -5,6 +5,7 @@ import { interpretSpoken } from '../../core/spoken'
 import { EntryForm, Initial, LAST } from './EntryForm'
 import { call, clock, useData, ymd } from './hooks'
 import { Dot, Icon, Modal, useToast } from './ui'
+import { Combo } from './pickers'
 import { errText } from './TaskForm'
 import { DictationStatus, MicButton, useDictation } from './voice'
 
@@ -29,7 +30,7 @@ export function TimerBar() {
   return <div ref={box} className={'timerbar' + (run ? ' runs' : '') + (unfold ? ' unfold' : '') + (run || bg.length ? '' : ' idle')}>
     {(run || bg.length > 0) && <div className="nowrow">
       {run && <div className="now" role="group" aria-label="Running timer"><i className="dot" /><Elapsed from={run.start_at} /><span className="nowt" title={`${run.title}, since ${clock(run.start_at)}`}>{run.title}</span>
-        <button className="btn swb" aria-expanded={unfold} aria-label="Switch to something else" onClick={() => (unfold ? setUnfold(false) : window.dispatchEvent(new Event('ts-focus-quicklog')))}><Icon name="repeat" size={14} /> <span className="tl">Switch</span></button>
+        <button className="btn swb" aria-expanded={unfold} aria-label="Switch to something else" onClick={() => (unfold ? setUnfold(false) : window.dispatchEvent(new Event('ts-focus-quicklog')))}><Icon name="switch" size={14} /> <span className="tl">Switch</span></button>
         <button className="btn stop" onClick={() => stop('stopTimer', 'Timer stopped')}><Icon name="stop" size={13} fill /> Stop</button></div>}
       {bg.map(b => <div className="now bg" key={b.id} title="In the background: adds no hours"><Icon name="layers" size={14} /><span className="nowt">{b.title}</span><Elapsed from={b.start_at} /><button className="iconbtn" aria-label={`Stop background task ${b.title}`} title="Stop" onClick={() => stop('stopEntry', 'Background task stopped', b.id)}><Icon name="stop" size={13} fill /></button></div>)}</div>}
     <Composer running={!!run} onDone={() => setUnfold(false)} />
@@ -71,15 +72,13 @@ function Composer({ running, onDone }: { running: boolean; onDone: () => void })
     if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setSel(s => Math.min(list.length - 1, s + 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setSel(s => Math.max(-1, s - 1)) }
     else if (e.key === 'Escape') { if (open) setOpen(false); else { input.current?.blur(); onDone() } } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'm') { e.preventDefault(); mic.toggle() }
   }
-  const color = lists?.projects?.find((p: any) => p.name === project)?.color
   return <><form className="composer" onSubmit={e => { e.preventDefault(); go() }} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOpen(false) }}>
     <div className="cmain micwrap"><input ref={input} value={title} aria-label="What are you working on?" placeholder={running ? 'Switch to something else, or log what you did' : 'What are you working on?'} role="combobox" aria-expanded={open && list.length > 0} aria-controls={id} aria-activedescendant={sel >= 0 ? `${id}-${sel}` : undefined} autoComplete="off" aria-invalid={!!err || undefined}
         onChange={e => { setTitle(e.target.value); setErr(''); setOpen(true) }} onClick={() => setOpen(true)} onKeyDown={key} /><MicButton d={mic} />
       {open && list.length > 0 && <div className="suggest"><div className="shead">Carry on with</div><ul id={id} role="listbox" aria-label="Recent work">{list.map((q, k) => <li key={q.id} id={`${id}-${k}`} role="option" aria-selected={k === sel} className={k === sel ? 'sel' : ''} onMouseEnter={() => setSel(k)} onMouseDown={e => e.preventDefault()} onClick={() => carryOn(q)}>
         <Dot color={q.color} size={8} /><span className="grow trunc">{q.title}</span><span className="mute small">{[q.project, q.todaySec > 0 && `${fmtDur(q.todaySec)} today`].filter(Boolean).join(' · ')}</span>
         <button type="button" tabIndex={-1} className={'iconbtn' + (q.pinned ? ' on' : '')} aria-label={`${q.pinned ? 'Unpin' : 'Pin'} ${q.title}`} title={q.pinned ? 'Unpin' : 'Pin: keep it first'} onClick={e => { e.stopPropagation(); call('togglePin', q.id) }}><Icon name="pin" size={13} fill={q.pinned} /></button></li>)}</ul></div>}</div>
-    <label className="cproj"><Dot color={color} size={8} /><span className="sr">Project</span><input list="dl-bar" value={project} placeholder="Project" onChange={e => setProject(e.target.value)} /></label>
-    <datalist id="dl-bar">{lists?.projects?.map((p: any) => <option key={p.id} value={p.name} />)}</datalist>
+    <Combo className="cproj" dot label="Project" value={project} onChange={setProject} options={lists?.projects ?? []} placeholder="Project" />
     <input ref={time} className="ctime" aria-label="Time already spent. Leave empty to start a timer" title="Leave empty to start a timer. Or type 45m, 1h30, 9:30-10:15" placeholder="e.g. 45m" value={spent} onChange={e => { setSpent(e.target.value); setErr('') }} />
     <button className={'btn cgo' + (running && !title.trim() && !spent.trim() ? '' : ' pri')}>{spent.trim() ? <><Icon name="plus" /> Log</> : <><Icon name="play" size={13} fill /> {running ? 'Switch' : 'Start timer'}</>}</button>
     <button type="button" className="iconbtn" aria-label="Log with all details" title="Log with all details (dates, sessions, outcome, tags)" onClick={() => setFull({ title, project, seconds: (() => { const p = spent ? parseSpent(spent) : null; return p && 'seconds' in p ? p.seconds : 0 })() })}><Icon name="more" /></button></form>

@@ -1,55 +1,49 @@
 import { useState } from 'react'
-import { useData, daysAgo, ymd, hm, hrs, pct } from '../hooks'
-import { Chips, Dot, Empty, Icon } from '../ui'
+import { addDays } from '../../../core/tasks'
+import { weekStart } from '../../../core/time'
+import { Column, Columns, HeatMap, Legend, Share } from '../charts'
+import { cmd, fmtDate, hm, hms, openDay, pct, useData, ymd } from '../hooks'
+import { period, Range, RangeInput } from '../pickers'
+import { Dot, Empty, Icon } from '../ui'
 
-const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const tod = (m: number | null) => m == null ? '–' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`
+const tod = (m: number | null) => (m == null ? '–' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(Math.round(m % 60)).padStart(2, '0')}`)
+const BY = [['project', 'Project', 'byProject'], ['category', 'Category', 'byCategory'], ['tag', 'Tag', 'byTag'], ['source', 'Tracked in', 'bySource']] as const
+const none = (n: string) => (n === '(none)' ? 'None' : n)
 
-function Bars({ title, rows }: { title: string; rows: { name: string; minutes: number; color?: string | null }[] }) {
-  const max = Math.max(1, ...rows.map(r => r.minutes)); const total = rows.reduce((s, r) => s + r.minutes, 0) || 1
-  return <section className="block"><div className="bhead"><h2>{title}</h2></div>
-    {rows.map(r => <div key={r.name} style={{ marginBottom: 10 }}><div className="row" style={{ gap: 6 }}>{r.color && <Dot color={r.color} />}<span>{r.name}</span>
-      <span className="right mute">{hrs(r.minutes)} · {Math.round((r.minutes / total) * 100)}%</span></div>
-      <div className="bar"><i style={{ width: (r.minutes / max) * 100 + '%', background: r.color || 'var(--bar)' }} /></div></div>)}
-    {!rows.length && <span className="mute">No data</span>}</section>
-}
-
-/** Daily hours as SVG bars with a target line. Estimated days are lighter. */
-function Trend({ daily, target }: { daily: any[]; target: number }) {
-  if (!daily.length) return null
-  const W = 760, H = 180, pad = 26, max = Math.max(target * 1.25, ...daily.map(d => d.presentMin)), bw = Math.min(28, (W - pad) / daily.length - 3)
-  const x = (i: number) => pad + i * ((W - pad) / daily.length) + 2, y = (m: number) => H - 18 - (m / max) * (H - 30)
-  return <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Daily hours trend" style={{ display: 'block' }}>
-    <line x1={pad} x2={W} y1={y(target)} y2={y(target)} stroke="var(--warn)" strokeDasharray="5 4" /><text x={0} y={y(target) + 4} fontSize="12" fill="var(--mute)">{Math.round(target / 60)}h</text>
-    {daily.map((d, i) => <g key={d.date}><rect x={x(i)} y={y(d.presentMin)} width={bw} height={H - 18 - y(d.presentMin)} rx="3" fill="var(--bar)" opacity={d.estimated ? 0.45 : 1}>
-      <title>{d.date}: {hm(d.presentMin)}{d.estimated ? ' (estimated)' : ''}</title></rect>
-      {daily.length <= 31 && <text x={x(i) + bw / 2} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--mute)">{d.date.slice(8)}</text>}</g>)}
-  </svg>
+/** Days (or weeks, when there are many) as columns split by project. The biggest five projects keep their colour, the rest are one group. */
+export function columnsOf(daily: any[], from: string, to: string): { data: Column[]; weekly: boolean; names: { name: string; color?: string | null }[] } {
+  const days = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1, weekly = days > 45, tot = new Map<string, { color: string | null; m: number }>(); for (const d of daily) { const t = tot.get(d.project) ?? { color: d.color, m: 0 }; t.m += d.minutes; tot.set(d.project, t) }
+  const top = [...tot].sort((a, b) => b[1].m - a[1].m), keep = top.slice(0, top.length > 6 ? 5 : 6), rest = top.length > 6, names = [...keep.map(([name, t]) => ({ name, color: t.color ?? '#94a3b8' })), ...(rest ? [{ name: 'Others', color: '#94a3b8' }] : [])]
+  const keys: string[] = []; for (let d = weekly ? weekStart(from) : from; d <= to && keys.length < 400; d = addDays(d, weekly ? 7 : 1)) keys.push(d); const cell = new Map<string, number>()
+  for (const d of daily) { const k = `${weekly ? weekStart(d.date) : d.date}|${keep.some(([n]) => n === d.project) ? d.project : 'Others'}`; cell.set(k, (cell.get(k) ?? 0) + d.minutes) }
+  return { weekly, names, data: keys.filter(k => weekly || (new Date(k + 'T12:00').getDay() + 6) % 7 < 5 || names.some(n => cell.has(`${k}|${n.name}`))).map(k => ({ key: k, label: weekly || days > 14 ? new Date(k + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }) : new Date(k + 'T12:00').toLocaleDateString([], { weekday: 'short', day: 'numeric' }), title: weekly ? `Week of ${fmtDate(k)}` : fmtDate(k), parts: names.map(n => ({ ...n, minutes: cell.get(`${k}|${n.name}`) ?? 0 })) })) }
 }
 
 export function Insights() {
-  const [range, setRange] = useState(30)
-  const from = range === 0 ? ymd(new Date(new Date().getFullYear(), 0, 1)) : daysAgo(range)
-  const [r] = useData<any>('insights', from, ymd())
-  if (!r) return null
-  const maxWd = Math.max(1, ...r.byWeekday.map((w: any) => w.avgMin ?? 0))
-  const dv = r.deltaVsTargetMin; const wkDelta = r.thisWeekMin - r.lastWeekMin
-  return (<>
-    <div className="pagehead"><h1>Insights</h1>
-      <div className="right"><Chips value={range} onChange={setRange} options={[{ v: 7, label: '7 days' }, { v: 30, label: '30 days' }, { v: 90, label: '90 days' }, { v: 365, label: 'Year' }, { v: 0, label: 'YTD' }]} /></div></div>
-    {r.daysCounted === 0 ? <div className="card"><Empty icon="chart" title="No finished days in this range yet" hint="Averages appear once a past day has logged time, or you check out." /></div> : <>
-      {r.estimatedDays > 0 && <div className="banner"><Icon name="alert" /> {r.estimatedDays} of {r.daysCounted} days have no check-out, so their hours are estimated from logged time. Check out each day for exact numbers.</div>}
-      <div className="istats">
-        <div className="stat"><span>Average day</span><b>{hm(r.avgPresentPerDayMin)}</b><small>{dv == null ? `${r.daysCounted} days counted` : `Target ${hm(r.targetMin)}. ${hm(Math.abs(dv))} ${dv >= 0 ? 'over' : 'under'} in all, across ${r.daysCounted} days`}</small></div>
-        <div className="stat"><span>This week so far</span><b>{hm(r.thisWeekMin)}</b><small>{!wkDelta ? 'Same as last week' : <><span style={{ color: wkDelta > 0 ? 'var(--ok)' : 'var(--warn)', fontWeight: 600 }}>{wkDelta > 0 ? '+' : '−'}{hm(Math.abs(wkDelta))}</span> on last week by now ({hm(r.lastWeekMin)})</>}</small></div>
-        <dl className="stat"><div><dt>Average week</dt><dd>{hm(r.avgPresentPerWeekMin)}</dd></div><div title="Median check-in and check-out"><dt>Typical day</dt><dd>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</dd></div><div title="How much of your time present is logged. Exact days only"><dt>Share of your time logged</dt><dd>{pct(r.coverage)}</dd></div></dl></div>
-      <div className="insrow"><section className="block"><div className="bhead"><h2>Hours per day</h2><span className="mute small">dashed line is your target{r.estimatedDays > 0 && ', pale bars are estimated'}</span></div><Trend daily={r.daily} target={r.targetMin} /></section>
-      <section className="block"><div className="bhead"><h2>By weekday</h2></div>
-        <div className="row" style={{ alignItems: 'flex-end', height: 168, gap: 6, flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
-          <div className="mute small">{w.avgMin != null ? (w.avgMin / 60).toFixed(1) : ''}</div>
-          <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 108, background: 'var(--bar)', borderRadius: 3, minHeight: w.avgMin ? 3 : 0, maxWidth: 34, margin: '2px auto 4px' }} /><span className="mute small">{WD[w.weekday]}</span></div>)}</div></section></div></>}
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 14 }}>
-      <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory.map((x: any) => ({ ...x, color: null }))} /><Bars title="By tool" rows={r.bySource} /></div>
-    {r.missingDays.length > 0 && <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h2><span className="mute">{r.missingDays.join(', ')}</span></div>}
-  </>)
+  const [when, setWhen] = useState<Range>(period('30')); const { from, to } = when, len = Math.round((Date.parse(to) - Date.parse(from)) / 864e5) + 1
+  const [r] = useData<any>('insights', from, to), [m] = useData<any>('insightsMore', from, to), [p] = useData<any>('insightsPlan', from, to), [before] = useData<any>('insights', addDays(from, -len), addDays(from, -1)); const [by, setBy] = useState<(typeof BY)[number][0]>('project')
+  if (!r || !m || !p) return null
+  const c = columnsOf(m.daily, from, to), rows = ((by === 'tag' ? m.byTag : r[BY.find(b => b[0] === by)![2]]) as any[]).map(x => ({ name: none(x.name), minutes: x.minutes, color: by === 'project' || by === 'category' ? x.color ?? '#94a3b8' : null })), tagged = m.week, change = before?.totalLoggedMin >= 60 ? (r.totalLoggedMin - before.totalLoggedMin) / before.totalLoggedMin : null
+  const show = (name: string) => { if (name === 'None') return; sessionStorage.setItem('entries', JSON.stringify({ [by]: name, from, to })); cmd('goto', 'entries') }
+  const facts: [string, string][] = []
+  { const top = r.byProject.find((x: any) => x.name !== '(none)'); if (top && r.totalLoggedMin >= 60) { const now = top.minutes / r.totalLoggedMin, o = before?.byProject.find((x: any) => x.name === top.name), was = change === null ? null : (o?.minutes ?? 0) / before.totalLoggedMin; facts.push(['folder', `${top.name} took ${pct(now)} of your time${was === null ? '' : Math.abs(now - was) < 0.03 ? ', about the same as before' : `, ${now > was ? 'up' : 'down'} from ${pct(was)} in the period before`}.`]) }
+    const hours = Array.from({ length: 23 }, (_, h) => ({ h, m: m.heat.reduce((s: number, d: number[]) => s + d[h] + d[h + 1], 0) })).sort((a, b) => b.m - a.m)[0]; if (hours.m >= 60) facts.push(['clock', `You work most between ${hours.h}:00 and ${hours.h + 2}:00.`])
+    if (p.factor) facts.push(['target', p.factor > 1.1 ? `Finished tasks took ${p.factor.toFixed(1)} times your estimate. Allow more time when you plan.` : p.factor < 0.9 ? `Finished tasks took ${pct(p.factor)} of your estimate. You can plan a little more.` : 'Your estimates are close to what tasks really take.'])
+    const meet = r.byCategory.find((x: any) => /^meeting/i.test(x.name)); if (meet && meet.minutes / r.totalLoggedMin >= 0.15) facts.push(['user', `Meetings took ${pct(meet.minutes / r.totalLoggedMin)} of your time (${hm(meet.minutes)}).`]) }
+  return <><div className="pagehead"><h1>Insights</h1><div className="right"><RangeInput value={when} onChange={setWhen} /></div></div>
+    {r.totalLoggedMin < 1 ? <div className="block"><Empty icon="chart" title="Nothing logged in this period" hint="Choose another period, or log some work first." /></div> : <>
+      <div className="istats"><div className="stat"><span>Logged</span><b>{hm(r.totalLoggedMin)}</b><small>{change === null ? `on ${new Set(m.daily.map((d: any) => d.date)).size} days` : <><b className={'delta ' + (change >= 0 ? 'up' : 'down')}>{change >= 0 ? '+' : '−'}{pct(Math.abs(change))}</b> on the {len} days before</>}</small></div>
+        <div className="stat"><span>This week</span><b>{hm(tagged.now)}</b><div className="bar"><i style={{ width: Math.min(100, (tagged.now / tagged.target) * 100) + '%' }} /></div><small>of {hm(tagged.target)}. Last week {hm(tagged.last)}</small></div>
+        <dl className="stat"><div title="Time present per finished day"><dt>Average day</dt><dd>{hm(r.avgPresentPerDayMin)}</dd></div><div title="Usual check-in and check-out"><dt>Usual hours</dt><dd>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</dd></div><div title="How much of your time present is logged"><dt>Of your time logged</dt><dd>{pct(r.coverage)}</dd></div><div><dt>Tasks finished</dt><dd>{m.tasksDone}</dd></div></dl></div>
+      {facts.length > 0 && <section className="block facts2" aria-label="What stands out">{facts.map(([i, t]) => <p key={t}><Icon name={i} /> {t}</p>)}</section>}
+      <section className="block"><div className="bhead"><h2>Hours per {c.weekly ? 'week' : 'day'}</h2><span className="mute small right">Dashed line: your target of {hm(c.weekly ? tagged.target : r.targetMin)}</span></div><Columns data={c.data} target={c.weekly ? tagged.target : r.targetMin} onPick={c.weekly ? undefined : openDay} /><Legend items={c.names} /></section>
+      <div className="two"><section className="block"><div className="bhead"><h2>Where the time went</h2><div className="seg2 sm right" role="group" aria-label="Split by">{BY.map(([k, l]) => <button key={k} aria-pressed={by === k} className={by === k ? 'on' : ''} onClick={() => setBy(k)}>{l}</button>)}</div></div><Share key={by} rows={rows} onPick={show} />{by === 'tag' && rows.length > 0 && <p className="mute small">Work with several tags counts for each of them.</p>}</section>
+        <section className="block"><div className="bhead"><h2>When you work</h2></div><HeatMap heat={m.heat} /></section></div>
+      <div className="two"><section className="block"><div className="bhead"><h2>Plan and result</h2>{p.days > 0 && <span className="mute small">on {p.days} planned {p.days === 1 ? 'day' : 'days'}</span>}</div>{!p.projects.length ? <Empty icon="calPlus" title="No plans in this period" hint="Drag a task onto the calendar, or plan a time ahead. Later you see here how it went." />
+          : <><div className="pva">{p.projects.slice(0, 8).map((x: any) => { const max = Math.max(...p.projects.map((q: any) => Math.max(q.planned, q.logged))); return <div key={x.name}><span className="srn"><Dot color={x.color} /><span className="trunc">{x.name}</span></span><span className="srv">{hms(x.logged)} <span className="mute">of {hms(x.planned)} planned</span></span><span className="pbar" title={`Planned ${hm(x.planned)}, logged ${hm(x.logged)}`}><i className="pl" style={{ width: (x.planned / max) * 100 + '%' }} /><i style={{ width: (x.logged / max) * 100 + '%', background: x.color || 'var(--ctl)' }} /></span></div> })}</div><p className="mute small">Outline: planned. Filled: logged.</p></>}</section>
+        <section className="block"><div className="bhead"><h2>Estimate and result</h2></div>{!p.tasks.length ? <Empty icon="target" title="No estimated tasks in this period" hint="Give a task an estimate (type ~2h) and run its timer. The two are compared here." />
+          : <div className="est">{p.tasks.slice(0, 8).map((t: any) => { const k = t.spent / t.estimate_min, over = k > 1.1; return <div key={t.id}><span className="srn"><Icon name={t.completed_at ? 'done' : 'timer'} size={14} /><span className="trunc">{t.title}</span></span><span className="srv">{hms(t.spent)} <span className="mute">of {hms(t.estimate_min)}</span></span><span className={'bar' + (over ? ' over' : '')}><i style={{ width: Math.min(100, k * 100) + '%' }} /></span></div> })}</div>}</section></div>
+      {r.missingDays.length > 0 && <section className="block"><div className="bhead"><h2>Workdays with nothing logged</h2><span className="cnt2">{r.missingDays.length}</span></div><div className="chips">{r.missingDays.slice(-24).map((d: string) => <button key={d} className="chip" onClick={() => openDay(d)}>{fmtDate(d)}</button>)}</div></section>}
+      {r.estimatedDays > 0 && <p className="mute small"><Icon name="alert" size={13} /> {r.estimatedDays} of {r.daysCounted} days have no check-out, so their time present is taken from the logged time.</p>}</>}
+  </>
 }

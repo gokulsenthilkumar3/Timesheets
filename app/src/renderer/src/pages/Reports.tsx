@@ -1,20 +1,44 @@
 import { useEffect, useState } from 'react'
-import { call, daysAgo, ymd } from '../hooks'
-import { Chips, Icon, useToast } from '../ui'
+import { Columns } from '../charts'
+import { call, clock, fmtDate, hm, hrs, useData } from '../hooks'
+import { niceDate, period, Range, RangeInput } from '../pickers'
+import { Dot, Empty, Icon, useToast } from '../ui'
 
+const PARTS = [['weeks', 'Hours per week'], ['projects', 'Projects'], ['categories', 'Categories'], ['wins', 'Achievements'], ['tasks', 'Finished tasks'], ['goals', 'Goals'], ['entries', 'All entries']] as const
+type Part = (typeof PARTS)[number][0]
+const KINDS: { k: string; label: string; hint: string; icon: string; title: string; parts: Part[] }[] = [
+  { k: 'review', label: 'Review', hint: 'Results first, for an appraisal', icon: 'trophy', title: 'Work review', parts: ['wins', 'projects', 'goals', 'tasks', 'weeks'] },
+  { k: 'summary', label: 'Summary', hint: 'Where the time went', icon: 'pie', title: 'Work summary', parts: ['weeks', 'projects', 'categories', 'wins'] },
+  { k: 'timesheet', label: 'Timesheet', hint: 'Every day with its entries', icon: 'table', title: 'Timesheet', parts: ['projects', 'entries'] }]
+const KEY = 'ts.report'
+const saved = () => { try { return JSON.parse(localStorage.getItem(KEY) ?? '{}') } catch { return {} } }
+
+/** A finished document of any period: choose a kind, adjust, save as PDF. What you see is what is printed. */
 export function Reports() {
-  const toast = useToast()
-  const [from, setFrom] = useState(daysAgo(90)); const [to, setTo] = useState(ymd()); const [md, setMd] = useState('')
-  useEffect(() => { call<string>('reportMarkdown', from, to).then(setMd) }, [from, to])
-  const save = async (name: string, c: string) => { const p = await window.ts.saveText(name, c); if (p) toast('Saved ' + p, { kind: 'ok' }) }
-  const preset = (d: number) => { setFrom(daysAgo(d)); setTo(ymd()) }
-  return (<><div className="pagehead"><h1>Reports</h1><span className="sub">Review-ready summary of any period</span></div>
-    <div className="card">
-      <div className="row" style={{ marginBottom: 10 }}><Chips value={'' as string} onChange={v => preset(+v)} options={[{ v: '30', label: '30 days' }, { v: '90', label: 'Quarter' }, { v: '180', label: '6 months' }, { v: '365', label: 'Year' }]} />
-        <input type="date" aria-label="From" value={from} onChange={e => setFrom(e.target.value)} /><span className="mute">to</span><input type="date" aria-label="To" value={to} onChange={e => setTo(e.target.value)} /></div>
-      <div className="row">
-        <button className="btn pri" onClick={() => save(`review-${from}_${to}.md`, md)}><Icon name="file" /> Save Markdown</button>
-        <button className="btn" onClick={async () => save(`entries-${from}_${to}.csv`, await call('entriesCsv', from, to))}>Save CSV</button>
-        <button className="btn" onClick={() => navigator.clipboard.writeText(md).then(() => toast('Copied to clipboard', { kind: 'ok' }))}>Copy</button></div></div>
-    <pre className="card" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: '"Cascadia Code",Consolas,monospace', fontSize: 13 }}>{md}</pre></>)
+  const toast = useToast(); const s0 = saved(); const [when, setWhen] = useState<Range>(period('quarter')); const [kind, setKind] = useState(KINDS.some(k => k.k === s0.kind) ? s0.kind : 'review'); const K = KINDS.find(k => k.k === kind)!; const [parts, setParts] = useState<Part[]>(K.parts); const [project, setProject] = useState('')
+  const [name, setName] = useState<string>(s0.name ?? ''); const [title, setTitle] = useState(''); const [lists] = useData<any>('lists'); const [d] = useData<any>('reportData', when.from, when.to, { project: project || null, entries: parts.includes('entries') })
+  useEffect(() => localStorage.setItem(KEY, JSON.stringify({ kind, name })), [kind, name]); const file = `${(title || K.title).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-')}-${when.from}-to-${when.to}`
+  const save = async (n: string, c: string) => { const p = await window.ts.saveText(n, c); if (p) toast('Saved ' + p, { kind: 'ok' }) }; const has = (p: Part) => parts.includes(p); const bad = (e: any) => toast(String(e?.message ?? e), { kind: 'bad' })
+  return <><div className="pagehead noprint"><h1>Reports</h1><span className="sub">What you see below is what you get</span><div className="right row"><button className="btn" onClick={async () => save(`${file}.csv`, await call('entriesCsv', when.from, when.to, project || undefined))} title="Every entry, for Excel"><Icon name="download" /> CSV</button>
+      <button className="btn" onClick={async () => navigator.clipboard.writeText(await call('reportMarkdown', when.from, when.to, project || undefined)).then(() => toast('Copied as text', { kind: 'ok' })).catch(bad)}><Icon name="copy" /> Copy text</button><button className="btn pri" disabled={!d} onClick={() => window.ts.savePdf(`${file}.pdf`).then(p => p && toast('Saved ' + p, { kind: 'ok' })).catch(bad)}><Icon name="print" /> Save PDF</button></div></div>
+    <div className="replay noprint"><div className="choice three" role="radiogroup" aria-label="Kind of report">{KINDS.map(k => <button key={k.k} role="radio" aria-checked={kind === k.k} className={kind === k.k ? 'on' : ''} onClick={() => { setKind(k.k); setParts(k.parts); setTitle('') }}><Icon name={k.icon} size={18} /><span><b>{k.label}</b><small>{k.hint}</small></span></button>)}</div>
+      <div className="row"><RangeInput value={when} onChange={setWhen} /><select aria-label="Project" value={project} onChange={e => setProject(e.target.value)}><option value="">All projects</option>{lists?.projects.map((p: any) => <option key={p.id}>{p.name}</option>)}</select><input aria-label="Title of the report" placeholder={K.title} value={title} onChange={e => setTitle(e.target.value)} /><input aria-label="Your name" placeholder="Your name (optional)" value={name} onChange={e => setName(e.target.value)} /></div>
+      <div className="chips" role="group" aria-label="What to include"><span className="mute small">Include</span>{PARTS.map(([p, l]) => <button key={p} className={'chip' + (has(p) ? ' on' : '')} aria-pressed={has(p)} onClick={() => setParts(has(p) ? parts.filter(x => x !== p) : [...parts, p])}>{has(p) && <Icon name="check" size={13} />}{l}</button>)}</div></div>
+    {d && <Paper d={d} title={title || K.title} name={name} order={[...K.parts, ...PARTS.map(p => p[0])].filter((p, i, a) => has(p) && a.indexOf(p) === i)} />}</>
+}
+
+function Paper({ d, title, name, order }: { d: any; title: string; name: string; order: Part[] }) {
+  const h = (m: number) => hrs(m), max = Math.max(1, ...d.projects.map((p: any) => p.minutes)); if (d.totalMin < 1 && !d.tasks.length) return <div className="block"><Empty icon="file" title="Nothing logged in this period" hint="Choose another period or project." /></div>
+  const byProject = new Map<string, any[]>(); for (const a of [...d.achievements, ...d.outcomes]) byProject.set(a.project ?? 'Other', [...(byProject.get(a.project ?? 'Other') ?? []), a]); const dates = [...new Set<string>(d.entries.map((e: any) => e.date))]
+  const S: Record<Part, React.ReactNode> = {
+    weeks: d.weeks.length > 1 && <section key="w"><h2>Hours per week</h2><Columns print height={170} data={d.weeks.map((w: any) => ({ key: w.start, label: new Date(w.start + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }), title: `Week of ${fmtDate(w.start)}`, parts: [{ name: 'Logged', color: '#2450c8', minutes: w.minutes }] }))} /></section>,
+    projects: d.projects.length > 0 && <section key="p"><h2>{d.project ? 'Work' : 'Projects'}</h2>{d.projects.map((p: any) => <div className="rproj" key={p.name}>{!d.project && <><div className="rph"><Dot color={p.color} /><b>{p.name}</b>{p.client && <span className="mute">{p.client}</span>}<span className="right"><b>{h(p.minutes)}</b> <span className="mute">{Math.round((p.minutes / d.totalMin) * 100)}%</span></span></div><div className="bar"><i style={{ width: (p.minutes / max) * 100 + '%', background: p.color || undefined }} /></div></>}<ul>{p.work.filter((w: any) => w.minutes >= 3).map((w: any) => <li key={w.title}><span>{w.title}</span><span>{h(w.minutes)}</span></li>)}</ul></div>)}</section>,
+    categories: d.categories.length > 0 && <section key="c"><h2>Kinds of work</h2><table><tbody>{d.categories.map((c: any) => <tr key={c.name}><td>{c.name}</td><td className="num">{h(c.minutes)}</td><td className="num">{Math.round((c.minutes / d.totalMin) * 100)}%</td></tr>)}</tbody></table></section>,
+    wins: byProject.size > 0 && <section key="a"><h2>Achievements and results</h2>{[...byProject].map(([p, l]) => <div key={p} className="rwin"><h3>{p}</h3><ul>{l.map((a: any) => <li key={a.id}><b>{a.title}</b>{a.impact && <p>{a.impact}</p>}<small className="mute">{niceDate(a.date)}</small></li>)}</ul></div>)}</section>,
+    tasks: d.tasks.length > 0 && <section key="t"><h2>Finished tasks</h2><table><tbody>{d.tasks.map((t: any) => <tr key={t.id}><td>{t.title}</td><td className="mute">{t.project ?? ''}</td><td className="num mute">{fmtDate(t.date)}</td></tr>)}</tbody></table></section>,
+    goals: d.goals.length > 0 && !d.project && <section key="g"><h2>Goals {d.to.slice(0, 4)}</h2>{d.goals.map((g: any) => <div key={g.id} className="rgoal"><span>{g.title}</span><span className="bar"><i style={{ width: Math.min(100, g.part * 100) + '%', background: g.state === 'done' ? 'var(--ok)' : undefined }} /></span><b>{Math.min(999, Math.round(g.part * 100))}%</b></div>)}</section>,
+    entries: dates.length > 0 && <section key="e" className="rentries"><h2>All entries</h2><table><thead><tr><th>Date</th><th>Time</th><th>Work</th><th>Project</th><th className="num">Hours</th></tr></thead>{dates.map(x => { const l = d.entries.filter((e: any) => e.date === x); return <tbody key={x}>{l.map((e: any, i: number) => <tr key={e.id}><td>{i === 0 && fmtDate(x)}</td><td className="mute nw">{e.start ? `${clock(e.start)}–${e.end ? clock(e.end) : 'now'}` : ''}</td><td>{e.title}{e.ref && <span className="mute"> {e.ref}</span>}</td><td className="mute">{e.project ?? ''}</td><td className="num">{(e.minutes / 60).toFixed(2)}</td></tr>)}<tr className="sum"><td colSpan={4}>{fmtDate(x)}</td><td className="num">{(l.reduce((s: number, e: any) => s + e.minutes, 0) / 60).toFixed(2)}</td></tr></tbody> })}</table></section>
+  }
+  return <article className="paper" aria-label="Preview of the report"><header><div><h1>{title}</h1><p>{[name, d.project].filter(Boolean).join(', ')}</p></div><p className="rper">{niceDate(d.from, true)}<br />to {niceDate(d.to, true)}</p></header>
+    <div className="rnums"><div><b>{h(d.totalMin)}</b><span>logged</span></div><div><b>{d.days.length}</b><span>days worked</span></div><div><b>{d.days.length ? hm(d.totalMin / d.days.length) : '–'}</b><span>a day on average</span></div><div><b>{d.achievements.length}</b><span>achievements</span></div><div><b>{d.tasks.length}</b><span>tasks finished</span></div></div>{order.map(p => S[p])}</article>
 }

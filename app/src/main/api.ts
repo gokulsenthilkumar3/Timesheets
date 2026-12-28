@@ -2,7 +2,7 @@ import { getDb, tx } from './db'
 import { all, get, Lookup, lookupId, lookupTable, nextColor, nowIso, Row, run, putTags } from './rows'
 import { dayShares, recomputeDay, refreshEntry } from './credit'
 import { addDays } from '../core/tasks'
-import { listGoals } from './plan'
+import { dayLoad, listGoals, listPlan } from './plan'
 import { localDate, presentMinutes, coverage, weekStart, median, minutesOfDay, secondsBetween, splitAtMidnight } from '../core/time'
 
 export * from './tasks'
@@ -636,6 +636,15 @@ export function listEntries(f: Filter = {}) {
     WHERE ${w.join(' AND ')} ORDER BY e.local_date DESC, COALESCE(e.start_at,e.created_at) DESC LIMIT ?`, ...p, f.limit ?? 500))
 }
 
+/** Minutes logged per day, for the dots in the date picker. */
+export function listLoggedDays(from: string, to: string): Record<string, number> { return Object.fromEntries(all('SELECT local_date d, SUM(minutes) m FROM entry WHERE deleted_at IS NULL AND is_background=0 AND local_date BETWEEN ? AND ? GROUP BY local_date HAVING SUM(minutes)>0', from, to).map(r => [r.d, r.m])) }
+/** Several days side by side for the calendar: what happened, what is planned, and how full each day is. */
+export function listCalendar(from: string, days: number) {
+  if (!isRealDate(from)) throw new Error('Not a valid date')
+  const s = getSettings(), hour = (k: string, d: number) => { const m = /^(\d\d):(\d\d)$/.exec(s[k] ?? ''); return m ? +m[1] * 60 + +m[2] : d }, start = hour('day_start', 540), end = hour('day_end', 1080)
+  return { start, end: end > start ? end : 1080, days: Array.from({ length: Math.max(1, Math.min(7, days)) }, (_, i) => { const date = addDays(from, i), { items, isToday, totals, manual } = dayLog(date), { items: _x, ...load } = dayLoad(date); return { date, isToday, items, workedMin: (totals.workedSec + totals.manualSec) / 60, manual: manual.length, plan: listPlan(date, date), load } }) }
+}
+
 // ---------- insights ----------
 export function insights(from: string, to: string) {
   const todayStr = localDate()
@@ -702,18 +711,21 @@ export function insightsMore(from: string, to: string) {
 }
 const dayStartIso = (d: string) => new Date(d + 'T00:00').toISOString()
 
+interface WeekRow { project: string; color: string | null; cells: number[]; total: number; work: { title: string; cells: number[]; total: number }[] }
 /** Week grid: rows = projects, columns = 7 days starting at `start` (a Monday). */
 export function weekGrid(start: string) {
   const dates: string[] = []
   for (let i = 0; i < 7; i++) { const d = new Date(start + 'T00:00'); d.setDate(d.getDate() + i); dates.push(localDate(d)) }
-  const raw = all(`SELECT p.id pid, COALESCE(p.name,'(none)') project, p.color color, e.local_date d, SUM(e.minutes) m
+  const raw = all(`SELECT p.id pid, COALESCE(p.name,'(none)') project, p.color color, e.title title, e.local_date d, SUM(e.minutes) m
       FROM entry e LEFT JOIN project p ON p.id=e.project_id
-      WHERE e.deleted_at IS NULL AND e.is_background=0 AND e.local_date BETWEEN ? AND ? GROUP BY p.id, e.local_date`, dates[0], dates[6])
-  const rows = new Map<string, { project: string; color: string | null; cells: number[]; total: number }>()
+      WHERE e.deleted_at IS NULL AND e.is_background=0 AND e.local_date BETWEEN ? AND ? GROUP BY p.id, e.local_date, e.title`, dates[0], dates[6])
+  const rows = new Map<string, WeekRow>()
   for (const r of raw) {
-    const row = rows.get(r.project) ?? { project: r.project, color: r.color, cells: Array(7).fill(0), total: 0 }
-    row.cells[dates.indexOf(r.d)] += r.m; row.total += r.m; rows.set(r.project, row)
+    const row: WeekRow = rows.get(r.project) ?? { project: r.project, color: r.color, cells: Array(7).fill(0), total: 0, work: [] }
+    const i = dates.indexOf(r.d); row.cells[i] += r.m; row.total += r.m; rows.set(r.project, row)
+    const w = row.work.find(x => x.title.toLowerCase() === r.title.trim().toLowerCase()) ?? row.work[row.work.push({ title: r.title.trim(), cells: Array(7).fill(0), total: 0 }) - 1]; w.cells[i] += r.m; w.total += r.m
   }
+  for (const r of rows.values()) r.work.sort((a, b) => b.total - a.total)
   const list = [...rows.values()].sort((a, b) => b.total - a.total)
   const dayTotals = dates.map((_, i) => list.reduce((s, r) => s + r.cells[i], 0))
   const target = targetMinutes()

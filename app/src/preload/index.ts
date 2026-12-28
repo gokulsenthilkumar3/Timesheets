@@ -7,6 +7,7 @@ const on = (ch: string, cb: (...a: any[]) => void) => {
 
 contextBridge.exposeInMainWorld('ts', {
   call: (name: string, ...args: unknown[]) => ipcRenderer.invoke('api', name, ...args),
+  savePdf: (name: string) => ipcRenderer.invoke('export:pdf', name),
   saveText: (name: string, content: string) => ipcRenderer.invoke('export:save', name, content),
   importCsv: () => ipcRenderer.invoke('import:csv'),
   testNotification: () => ipcRenderer.invoke('notify:test'),

@@ -56,6 +56,7 @@ const ts = {
   },
   call: async (name: string, ...args: unknown[]) => { const r = await http('call', { name, args }); if (!isRead.test(name)) emit('changed'); return r.result },
   saveText: async (name: string, content: string) => { const u = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' })); download(u, name); setTimeout(() => URL.revokeObjectURL(u), 10_000); return name },
+  savePdf: async (name: string) => { const t = document.title; document.title = name.replace(/\.pdf$/, ''); window.print(); document.title = t; return null },      // choose "Save as PDF" as the printer
   importCsv: async () => { const f = await pick('.csv'); return f ? ts.call('importLegacyCsv', await f.text()) : 0 },
   testNotification: no, backupNow: no, backupStatus: no, restoreBackup: no,
   closeQuick: async () => {}, closeSwitch: async () => emit('switch', false), openSwitch: async () => emit('switch', true),

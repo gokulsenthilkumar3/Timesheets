@@ -316,3 +316,19 @@ Chosen by the user from three drawn directions (`ui-options.html`): panels as th
 | Board | the column's own colour tints its heading and background; cards stay white | colour shows state without tiring |
 | Timer bar | one row while a timer runs; the input opens with "Switch" or N (always open on Today on a wide screen) | leaves the page its height, most of all on a phone |
 | Cards on the board | one line of facts; tags, steps and files show in the list and in the open task | more tasks fit on the screen |
+
+## 26. Planning, looking back, own fields (0.7.0)
+| Topic | Decision | Why |
+|---|---|---|
+| Calendar | one component (`TimeGrid.tsx`) for Today, Day and Week; drag to move, edges to stretch, 5-minute steps, Undo; Alt + arrows with the keyboard; hold first on a phone | correcting a time must be faster than opening a form |
+| Plans | table `plan_block`, dashed blocks in a lane of their own; never counted as work until started or confirmed | planned hours must not end up in a timesheet by accident |
+| Too full | what is planned, due or in My Day (the larger of plan and estimate) against what is left of the target; a warning only, can be hidden for the day or turned off | asked for by the user as "just a warning" |
+| Copy a week | as a plan by default, as logged time by choice; days still ahead are never logged | |
+| Insights | sentences first, then hours split by project, where, when, plan against result, estimate against result; one axis, legend, numbers on pointing or Tab | |
+| Goals | hours and achievements count themselves; a mark shows an even pace through the year | |
+| Reports | the preview is the document (`.paper`, always light); PDF through `printToPDF` on the desktop and the print window on the website | what you see is what you hand in |
+| Projects & tags | own place in the menu: use, colour, client, rename, join, archive; "Tracked in" holds the ticket address with `{ref}` or `{number}` | was hidden in Settings |
+| Fields | date, period, lists, tags, colours and switches are our own (`pickers.tsx`); days with logged time have a dot; typing a date still works | the browser's fields look different on every device |
+| Icons, logo | Lucide outline icons at one weight; the logo is a T made of calendar blocks (`icons.tsx`, files from `build/make-icon.cjs`) | |
+
+Take care: `.now` is the running-timer row and `.dot` the running dot; use other names, or set `display`, for other things.

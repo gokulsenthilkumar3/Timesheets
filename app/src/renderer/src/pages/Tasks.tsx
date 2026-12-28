@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { BUCKETS, bucketDate, dueBucket, parseQuick } from '../../../core/tasks'
-import { fmtDur, isoWeekday } from '../../../core/time'
+import { dragTask } from '../TimeGrid'
+import { fmtDur, isoWeekday, localDate } from '../../../core/time'
 import { call, cmd, fmtDate, useData } from '../hooks'
 import { Dot, Empty, Icon, Modal, Pop, Tag, useToast } from '../ui'
 import { EntryForm } from '../EntryForm'
@@ -55,12 +56,13 @@ function useTaskActions(statuses: Status[]) {
     tick: (t: T) => call('completeTask', t.id, !t.completed_at).then(() => { if (!t.completed_at) toast(t.repeats ? 'Done. The next one is ready.' : 'Done', { kind: 'ok', undo: () => call('saveTask', { id: t.id, status_id: t.status_id }) }) }).catch(bad),
     timer: (t: T) => call(t.running_since ? 'stopEntry' : 'startTask', t.running_since ? t.running_entry : t.id).then(() => toast(t.running_since ? 'Timer stopped' : `Timer started: ${t.title}`, { kind: 'ok' })).catch(bad),
     move: (t: T, patch: object, near?: object) => call('moveTask', t.id, patch, near).catch(bad),
+    plan: (t: T) => call('planTask', t.id, localDate()).then((r: any) => toast(`Planned for today at ${String(Math.floor(r.start_min / 60)).padStart(2, '0')}:${String(r.start_min % 60).padStart(2, '0')}`, { kind: 'ok', undo: () => call('deletePlan', r.id) })).catch(bad),
     myDay: (t: T) => call('saveTask', { id: t.id, my_day: !t.my_day }).catch(bad), statuses
   }
 }
 export type Actions = ReturnType<typeof useTaskActions>
 
-export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Board; act: Actions; onOpen: (t: T) => void; cols?: Col[]; col?: Col; line?: boolean; sel?: { on: boolean; toggle: () => void } }) {
+export function Card({ t, b, act, onOpen, cols, col, line, sel, plan }: { t: T; b: Board; act: Actions; onOpen: (t: T) => void; cols?: Col[]; col?: Col; line?: boolean; sel?: { on: boolean; toggle: () => void }; plan?: boolean }) {
   const late = !t.completed_at && t.due_date && t.due_date < b.today; const over = t.estimate_min && t.spent_sec > t.estimate_min * 60; const p = PRIORITIES.find(x => x[0] === t.priority)!; const targets = cols?.filter(c => c.patch) ?? []
   return <div className={'tcard' + (line ? ' line' : '') + (t.completed_at ? ' fin' : '') + (t.running_since ? ' live' : '') + (sel?.on ? ' sel' : '')} onClick={e => { if (sel && !(e.target as HTMLElement).closest('input,button,select')) sel.toggle() }}>
     {sel ? <input type="checkbox" className="selbox" aria-label={`Select ${t.title}`} checked={sel.on} onChange={sel.toggle} /> : <input type="checkbox" aria-label={`${t.completed_at ? 'Reopen' : 'Finish'} ${t.title}`} checked={!!t.completed_at} onChange={() => act.tick(t)} />}
@@ -78,6 +80,7 @@ export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Boa
       </div>{!!t.estimate_min && t.spent_sec >= 60 && <div className={'tprog' + (over ? ' over' : '')}><i style={{ width: Math.min(100, (t.spent_sec / 60 / t.estimate_min) * 100) + '%' }} /></div>}</div>
     {!sel && <div className="tacts">{!line && (t.project || !!t.is_personal) && <Tag color={t.project_color}>{t.project ?? 'Personal'}</Tag>}
       {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to another column" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
+      {plan && !t.is_personal && <button className="iconbtn" aria-label={`Plan ${t.title} for today`} title="Put it on today's calendar (or drag it there)" onClick={() => act.plan(t)}><Icon name="calPlus" /></button>}
       {!t.completed_at && <button className={'iconbtn' + (t.my_day ? ' on' : '')} aria-pressed={!!t.my_day} aria-label={`My day: ${t.title}`} title={t.my_day ? 'Remove from My day' : 'Add to My day'} onClick={() => act.myDay(t)}><Icon name="sun" /></button>}
       {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className={'btn tgo' + (t.running_since ? ' stopit' : '')} aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill size={12} /> {t.running_since ? 'Stop' : 'Start'}</button>}
     </div>}</div>
@@ -157,7 +160,7 @@ export function TodayTasks() {
   if (!b?.tasks.some(t => !t.completed_at)) return null
   const l = b.tasks.filter(t => !t.completed_at && !t.assignee && (t.my_day || t.running_since || (t.due_date && t.due_date <= b.today))).sort((x, y) => +!!y.running_since - +!!x.running_since || order.due(x, y))
   return <section className="block"><div className="bhead"><h2>To do today</h2>{l.length > 0 && <span className="cnt2">{l.length}</span>}<button className="link right" onClick={() => cmd('goto', 'tasks')}>All tasks</button></div>
-    {l.length ? <div className="tlist inner">{l.slice(0, 6).map(t => <Card key={t.id} t={t} b={b} act={act} line onOpen={x => setOpen(x.id)} />)}{l.length > 6 && <button className="link" onClick={() => cmd('goto', 'tasks')}>{l.length - 6} more…</button>}</div>
+    {l.length ? <div className="tlist inner">{l.slice(0, 6).map(t => <div key={t.id} draggable={!t.is_personal} onDragStart={e => dragTask(e, t)}><Card t={t} b={b} act={act} line plan onOpen={x => setOpen(x.id)} /></div>)}{l.length > 6 && <button className="link" onClick={() => cmd('goto', 'tasks')}>{l.length - 6} more…</button>}</div>
       : <p className="mute small" style={{ margin: '6px 0 0' }}>Nothing is due today. Pick tasks for today with the sun button on the Tasks page.</p>}
     {open && <Modal title="Task" onClose={() => setOpen(null)} width={680}><TaskForm id={open} statuses={b.statuses} people={b.people} onDone={() => { setOpen(null); reload() }} /></Modal>}</section>
 }
