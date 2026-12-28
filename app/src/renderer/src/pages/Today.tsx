@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
+import { QuickSwitch } from '../Switcher'
+import { fmtDur } from '../../../core/time'
 import { call, useData, hm, pct, clock, clockS, cmd, fmtDate, ymd, openDay } from '../hooks'
 import { Dot, Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
@@ -11,7 +13,9 @@ function DayBar({ t }: { t: any }) {
   const span = Math.max(end - start, 60 * 60000)
   const pos = (ms: number) => Math.max(0, Math.min(100, ((ms - start) / span) * 100))
   const wid = (a: number, b: number) => Math.max(0.4, pos(b) - pos(a))
-  const timed = t.entries.flatMap((e: any) => (e.spans ?? []).map((sp: any) => ({ ...sp, id: sp.id, title: e.title, project_color: e.project_color })))
+  const timed = t.entries.filter((e: any) => !e.is_background).flatMap((e: any) => (e.spans ?? []).map((sp: any) => ({ ...sp, id: sp.id, entry: e.id, title: e.title, project_color: e.project_color })))
+  const shared = t.entries.filter((e: any) => !e.is_background && e.wall_sec - e.live_sec > 1).map((e: any) => e.id)      // overlapping tasks: one strip each
+  const lane = (id: number) => { const k = shared.indexOf(id), n = shared.length; return k < 0 || n < 2 ? {} : { top: `calc(3px + (100% - 6px) * ${k / n})`, bottom: `calc(3px + (100% - 6px) * ${1 - (k + 1) / n})`, borderRadius: 2 } }
   const untimed = t.entries.filter((e: any) => !(e.spans ?? []).length).reduce((s: number, e: any) => s + e.minutes, 0)
   const ticks: number[] = []; for (let h = Math.ceil(start / 3600000) * 3600000; h <= start + span; h += 3600000) ticks.push(h)
   if (!timed.length && !t.breaks.length) return (
@@ -21,7 +25,7 @@ function DayBar({ t }: { t: any }) {
     <div className="timeline" role="img" aria-label="Timeline of today">
       {t.breaks.map((b: any) => <div key={b.id} className="brk" title="Break" style={{ left: pos(Date.parse(b.start_at)) + '%', width: wid(Date.parse(b.start_at), b.end_at ? Date.parse(b.end_at) : Date.now()) + '%' }} />)}
       {timed.map((e: any) => { const s = Date.parse(e.start_at), en = e.end_at ? Date.parse(e.end_at) : Date.now()
-        return <div key={e.id} className="seg" title={`${e.title} · ${clockS(e.start_at)}–${e.end_at ? clockS(e.end_at) : 'now'}`} style={{ left: pos(s) + '%', width: wid(s, en) + '%', background: e.project_color || 'var(--acc)' }} /> })}
+        return <div key={e.id} className="seg" title={`${e.title} · ${clockS(e.start_at)}–${e.end_at ? clockS(e.end_at) : 'now'}`} style={{ left: pos(s) + '%', width: wid(s, en) + '%', background: e.project_color || 'var(--acc)', ...lane(e.entry) }} /> })}
     </div>
     <div className="ticks">{ticks.map(h => <span key={h} style={{ left: pos(h) + '%' }}>{new Date(h).getHours()}:00</span>)}</div>
     <div className="row small mute" style={{ marginTop: 4 }}>
@@ -82,6 +86,12 @@ export function Today() {
     {t.running && <div className="card row" style={{ borderColor: 'var(--ok)' }}>
       <span><i className="dot" /><b>{t.running.title}</b> <span className="mute">since {clock(t.running.start_at)}</span></span>
       <button className="btn right" onClick={() => act('stopTimer', 'Timer stopped')}><Icon name="stop" /> Stop</button></div>}
+
+    {t.background.map((b: any) => <div className="card row" key={b.id}>
+      <Icon name="layers" /><span><b>{b.title}</b> <span className="mute">in the background since {clock(b.start_at)} · {fmtDur((Date.now() - Date.parse(b.start_at)) / 1000)} · adds no hours</span></span>
+      <button className="btn right" onClick={() => act('stopEntry', 'Background task stopped', b.id)}><Icon name="stop" /> Stop</button></div>)}
+
+    <QuickSwitch />
 
     <div className="card"><EntryForm compact onDone={reload} /></div>
 

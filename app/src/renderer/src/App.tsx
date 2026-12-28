@@ -60,6 +60,7 @@ export function App() {
     { id: 'new', label: 'New entry', icon: 'plus', hint: 'N', run: () => go('today', 'ts-focus-quicklog') },
     { id: 'dictate', label: 'Dictate an entry (voice)', icon: 'mic', hint: 'Ctrl M', run: () => go('today', 'ts-dictate') },
     { id: 'toggle', label: 'Start / stop timer (continues the last task)', icon: 'play', hint: 'Ctrl Alt T', run: () => call('toggleTimer').then((r: any) => toast(r.action === 'started' ? `Timer started: ${r.title}` : r.action === 'stopped' ? `Timer stopped: ${r.title}` : 'Nothing to continue yet', { kind: 'ok' })) },
+    { id: 'switch', label: 'Switch task…', icon: 'play', hint: 'Ctrl Alt S', run: () => window.ts.openSwitch() },
     { id: 'help', label: 'Help and keyboard shortcuts', icon: 'book', hint: '?', run: () => setHelp(true) },
     { id: 'in', label: 'Check in', icon: 'play', run: () => call('checkIn').then(() => toast('Checked in', { kind: 'ok' })) },
     { id: 'out', label: 'Check out…', icon: 'check', run: () => setCheckout(true) },

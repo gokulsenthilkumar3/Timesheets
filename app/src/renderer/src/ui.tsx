@@ -4,6 +4,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useId, us
 
 // ---------- icons (stroke icons, 24px grid) ----------
 const P: Record<string, string> = {
+  pin: 'M12 17v5M9 10.8V4h6v6.8l3 3.2v3H6v-3z', layers: 'M12 2l10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
   check: 'M20 6 9 17l-5-5', play: 'M6 4l14 8-14 8z', stop: 'M6 6h12v12H6z', plus: 'M12 5v14M5 12h14', x: 'M18 6 6 18M6 6l12 12',
   coffee: 'M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4zM6 2v3M10 2v3M14 2v3',
   star: 'm12 2 3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z',

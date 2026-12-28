@@ -46,7 +46,8 @@ export function Settings() {
       <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
       <label>Quick-add shortcut (global)<input value={s.hotkey_quick ?? 'Control+Alt+L'} onChange={e => put('hotkey_quick', e.target.value)} /></label>
       <label>Start / stop timer shortcut (global)<input value={s.hotkey_timer ?? 'Control+Alt+T'} onChange={e => put('hotkey_timer', e.target.value)} /></label>
-      <div className="row full"><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick-add', !r.timer && 'timer'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer ? 'ok' : 'bad' }) }}>Apply shortcuts</button>
+      <label>Switch task shortcut (global)<input value={s.hotkey_switch ?? 'Control+Alt+S'} onChange={e => put('hotkey_switch', e.target.value)} /></label>
+      <div className="row full"><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer && r.switch ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick-add', !r.timer && 'timer', !r.switch && 'switch task'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer && r.switch ? 'ok' : 'bad' }) }}>Apply shortcuts</button>
         <span className="mute small">Format: Control+Alt+L, Control+Shift+T, F9 …</span></div>
       <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></div>}
 

@@ -6,7 +6,7 @@ import { DirtyCtx, Icon, TimeInput, useToast } from './ui'
 import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; seconds?: number; series_days?: number; running_since?: string | null; presetSession?: { date: string; start: string; end: string }; details?: string | null; impact?: string | null; project?: string | null
-  category?: string | null; source?: string | null; external_ref?: string | null; is_achievement?: number | boolean; local_date?: string
+  category?: string | null; source?: string | null; external_ref?: string | null; is_achievement?: number | boolean; is_background?: number | boolean; local_date?: string
   tags?: string | null; start_at?: string | null; end_at?: string | null }
 
 const LAST = 'ts.last'
@@ -36,7 +36,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   const [f, setF] = useState({
     title: initial?.title ?? '', dur: durToInput(initial?.seconds ?? Math.round((initial?.minutes ?? 0) * 60)), details: initial?.details ?? '', impact: initial?.impact ?? '',
     project: initial?.project ?? last.project ?? '', category: initial?.category ?? last.category ?? '', source: initial?.source ?? last.source ?? '',
-    ref: initial?.external_ref ?? '', star: !!initial?.is_achievement, date: initial?.local_date ?? ymd(), tags: initial?.tags ?? ''
+    ref: initial?.external_ref ?? '', star: !!initial?.is_achievement, date: initial?.local_date ?? ymd(), tags: initial?.tags ?? '', bg: !!initial?.is_background
   })
   const loadedRef = useRef(false)
   const [sessions, setSessions] = useState<Row[]>(() => initial?.presetSession ? [newRow(initial.presetSession.date, initial.presetSession.start, initial.presetSession.end)] : [])
@@ -105,11 +105,11 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   }
   function payload(secs: number, sess: { start_at: string; end_at: string | null }[]) {
     return { id: initial?.id, title: f.title, seconds: secs, sessions: sess.length ? sess : edit ? [] : undefined, details: f.details || null, impact: f.impact || null,
-      project: f.project || null, category: f.category || null, source: f.source || null, external_ref: f.ref || null, is_achievement: f.star, local_date: f.date,
+      project: f.project || null, category: f.category || null, source: f.source || null, external_ref: f.ref || null, is_achievement: f.star, is_background: f.bg, local_date: f.date,
       tags: f.tags.split(',').map(x => x.trim()).filter(Boolean) }
   }
   const remember = () => localStorage.setItem(LAST, JSON.stringify({ project: f.project, category: f.category, source: f.source }))
-  const reset = () => { setF(p => ({ ...p, title: '', dur: '', details: '', impact: '', ref: '', star: false, tags: '' })); setSessions([]); titleRef.current?.focus() }
+  const reset = () => { setF(p => ({ ...p, title: '', dur: '', details: '', impact: '', ref: '', star: false, tags: '', bg: false })); setSessions([]); titleRef.current?.focus() }
 
   async function save() {
     setErr(''); setBad(null)
@@ -117,14 +117,15 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
     const sess = buildSessions(); if (!sess) return
     const secs = sess.length ? 0 : f.dur ? parseDurationSec(f.dur) : 0
     if (Number.isNaN(secs)) return fail('Duration: try 90, 1.5h, 1h30, 45m 30s or 1:01:01', 'dur')
+    if (f.bg && !sess.length) return fail('A background task needs a start and an end time' + (allowTimer ? ' (or press Timer to start it now).' : '.'))
     if (!edit && !sess.length && secs === 0) return fail('Add a duration, or start and end times (or use Timer).', 'dur')
     const total = sess.length ? sess.reduce((t, x) => t + (x.end_at ? (Date.parse(x.end_at) - Date.parse(x.start_at)) / 1000 : 0), 0) : secs
-    try { await call('saveEntry', payload(secs, sess)); remember(); toast(edit ? 'Entry updated' : `Logged ${fmtDur(total)} · ${f.title.trim()}`, { kind: 'ok' }); if (!edit) reset(); onDone?.() }
+    try { await call('saveEntry', payload(secs, sess)); remember(); toast(edit ? 'Entry updated' : `Logged ${fmtDur(total)}${f.bg ? ' in the background' : ''} · ${f.title.trim()}`, { kind: 'ok' }); if (!edit) reset(); onDone?.() }
     catch (e: any) { fail(e.message) }
   }
   async function startTimer() {
     setErr(''); setBad(null); if (!f.title.trim()) return fail('What are you starting? Add a short title.', 'title')
-    try { await call('startTimer', { ...payload(0, []), sessions: undefined, id: undefined }); remember(); toast('Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { fail(e.message) }
+    try { await call('startTimer', { ...payload(0, []), sessions: undefined, id: undefined }); remember(); toast(f.bg ? 'Running in the background' : 'Timer started', { kind: 'ok' }); reset(); onDone?.() } catch (e: any) { fail(e.message) }
   }
   // unsaved-changes guard for the dialog this form sits in
   const setDirty = useContext(DirtyCtx); const base = useRef<string | null>(null)
@@ -196,6 +197,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
         {!compact && <button className="btn pri" onClick={save}>{edit ? 'Save changes' : <><Icon name="plus" /> Log it</>}</button>}
         {!compact && allowTimer && !edit && <button className="btn" onClick={startTimer}><Icon name="play" /> Start timer</button>}
         <label className="inline"><input type="checkbox" checked={f.star} onChange={e => set('star', e.target.checked)} /><Icon name="star" size={14} fill={f.star} /> Achievement</label>
+        <label className="inline" title="For a build, a long test run or an AI agent: it runs beside your timer and adds no hours"><input type="checkbox" checked={f.bg} onChange={e => set('bg', e.target.checked)} /><Icon name="layers" size={14} /> Background</label>
         {compact && <button className="btn ghost right" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fewer details' : 'More details'}</button>}
         {compact && <span className="mute small"><kbd>Enter</kbd> log · <kbd>Shift</kbd>+<kbd>Enter</kbd> timer</span>}
       </div>

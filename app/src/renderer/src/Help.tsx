@@ -4,6 +4,7 @@ const KEYS: [string[], string][] = [
   [['Ctrl', 'K'], 'Command palette: every action and page'], [['N'], 'New entry (focus the quick-log bar)'], [['/'], 'Search entries'], [['?'], 'This help'],
   [['Enter'], 'Log the entry in the form'], [['Shift', 'Enter'], 'Start a timer instead'], [['Ctrl', 'M'], 'Dictate with your voice (in a title or details field)'], [['Esc'], 'Close a dialog / cancel a recording'],
   [['Ctrl', 'Alt', 'L'], 'Quick add from anywhere (changeable in Settings)'], [['Ctrl', 'Alt', 'T'], 'Start / stop the timer from anywhere (continues your last task)'],
+  [['Ctrl', 'Alt', 'S'], 'Switch task from anywhere: type to search, Enter to switch, Ctrl + 1 to 9 to pick'],
   [['↑', '↓'], 'In a time box: +/- 1 minute (Shift = 15 minutes, Ctrl = 1 second)']
 ]
 /** In-app help: shortcuts and the few ideas that are not obvious. */
@@ -17,6 +18,9 @@ export function Help({ onClose }: { onClose: () => void }) {
       <li><b>Check in / out</b> marks the day. <b>Present</b> time = out minus in minus breaks; <b>Logged</b> = what you recorded; <b>Coverage</b> = logged ÷ present.</li>
       <li>Log with a <b>duration</b> (<code>30m</code>, <code>1h 1m 1s</code>), or a <b>start and end</b> (any two of start / end / duration give the third). Times are 24-hour.</li>
       <li>A task can have several <b>sessions</b>, even on different days: open it and <b>Add session</b>, or press ▶ on it to continue it now.</li>
+      <li><b>Several tasks:</b> one timer runs at a time; switch with one click on Today, from the tray, or with the shortcut. Pin the tasks you return to often.</li>
+      <li><b>Shared time:</b> when two tasks overlap, the time is split between them so your total stays right. Change the split in the Day log.</li>
+      <li><b>Background:</b> tick it for a build, a long test run or an AI agent. It runs beside your timer and adds no hours.</li>
       <li>The <b>Day log</b> shows any date hour by hour: work, breaks, unlogged gaps. Click a date in Week or Entries to open it.</li>
       <li><b>Away detection</b> asks what to do with time you were idle or locked; Esc keeps it.</li>
       <li><b>Voice</b>: download a model once in Settings → Voice; after that speech is turned into text on this PC and the audio is never stored.</li>

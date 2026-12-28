@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('ts', {
   backupStatus: () => ipcRenderer.invoke('backup:status'),
   restoreBackup: () => ipcRenderer.invoke('backup:restore'),
   closeQuick: () => ipcRenderer.invoke('quick:close'),
+  closeSwitch: () => ipcRenderer.invoke('switch:close'),
+  openSwitch: () => ipcRenderer.invoke('switch:open'),
   setAutostart: (on: boolean) => ipcRenderer.invoke('autostart:set', on),
   getAutostart: () => ipcRenderer.invoke('autostart:get'),
   lockState: () => ipcRenderer.invoke('lock:state'),

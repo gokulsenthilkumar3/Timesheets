@@ -51,6 +51,22 @@ function TimesModal({ date, day, onClose, onSaved }: { date: string; day: any; o
   </Modal>
 }
 
+/** Tasks that overlapped: how much of the shared time each one gets. */
+function SharedCard({ g, onSaved }: { g: any; onSaved: () => void }) {
+  const toast = useToast(); const saved = g.tasks.map((t: any) => t.share)
+  const [v, setV] = useState<number[]>(saved); useEffect(() => setV(saved), [saved.join()])
+  const set = (k: number, n: number) => setV(p => p.length === 2 ? (k === 0 ? [n, 100 - n] : [100 - n, n]) : p.map((x, i) => (i === k ? n : x)))      // two tasks always add up to 100
+  const save = (x: number[]) => call('setShares', g.tasks.map((t: any, i: number) => ({ id: t.id, share: x[i] }))).then(() => { toast('Split saved', { kind: 'ok' }); onSaved() }).catch(reportError)
+  return <div className="card" role="group" aria-label="Shared time">
+    <div className="row"><Icon name="layers" /><b>Shared time: {fmtDur(g.seconds)}</b><span className="mute small">These tasks overlapped. The time is split, so it counts once in your total.</span></div>
+    {g.tasks.map((t: any, i: number) => <div className="row share" key={t.id}><Dot color={t.color} size={9} /><span className="grow">{t.title}{t.project && <span className="pill" style={{ marginLeft: 6 }}>{t.project}</span>}</span>
+      <input type="number" min={0} max={100} step={5} aria-label={`Share of ${t.title}, percent`} value={v[i]} onChange={e => set(i, Math.max(0, Math.min(100, Math.round(+e.target.value || 0))))} /><span className="mute">%</span>
+      <span className="cnt">counts {fmtDur(t.counted)}</span></div>)}
+    {v.join() !== saved.join() ? <div className="row" style={{ marginTop: 8 }}><button className="btn pri" disabled={!v.some(x => x > 0)} onClick={() => save(v)}>Save split</button><button className="btn ghost" onClick={() => setV(saved)}>Cancel</button></div>
+      : new Set(saved).size > 1 && <button className="link" onClick={() => save(g.tasks.map(() => 1))}>Split equally</button>}
+  </div>
+}
+
 /** One calendar day, hour by hour, to the second: work sessions, breaks, unlogged gaps, check-in/out. */
 export function Day({ date, onDate }: { date: string; onDate: (d: string) => void }) {
   const [log, reloadLog] = useData<any>('dayLog', date)
@@ -65,6 +81,10 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
   const T = log?.totals
   const summary = useMemo(() => !log ? '' : `${log.items.filter((i: any) => i.kind === 'work').length} work sessions, ${log.items.filter((i: any) => i.kind === 'break').length} breaks`, [log])
   const nowTick = new Date().toISOString()
+  /** Overlapping tasks each get their own strip of the bar, so one never hides the other. */
+  const lane = (w: any) => { if (!(w.seconds - w.counted > 1)) return {}
+    const ts = log.shared.find((g: any) => g.tasks.some((t: any) => t.id === w.entry_id))?.tasks ?? []; const k = ts.findIndex((t: any) => t.id === w.entry_id)
+    return k < 0 ? {} : { top: `calc(4px + (100% - 8px) * ${k / ts.length})`, bottom: `calc(4px + (100% - 8px) * ${1 - (k + 1) / ts.length})`, borderRadius: 2 } }
 
   return (<>
     <div className="pagehead"><h1>Day log</h1><span className="sub">{new Date(date + 'T00:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
@@ -87,14 +107,17 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
         <div className="clock24" role="img" aria-label={`24-hour view of ${fmtDate(date)}: ${summary}`}>
           {log.items.filter((i: any) => i.kind === 'gap').map((g: any, k: number) => <div key={'g' + k} className="c24 gap" style={{ left: pos(g.start) + '%', width: Math.max(0.2, pos(g.end) - pos(g.start)) + '%' }} />)}
           {log.items.filter((i: any) => i.kind === 'break').map((b: any) => <div key={'b' + b.break_id} className="c24 brk" title={`${b.label || 'Break'} ${clockS(b.start)}–${b.end ? clockS(b.end) : 'now'}`} style={{ left: pos(b.start) + '%', width: Math.max(0.2, pos(b.end ?? nowTick) - pos(b.start)) + '%' }} />)}
-          {log.items.filter((i: any) => i.kind === 'work').map((w: any) => <div key={'w' + w.span_id} className="c24 work" title={`${w.title} ${clockS(w.start)}–${w.end ? clockS(w.end) : 'now'}`} style={{ left: pos(w.start) + '%', width: Math.max(0.2, pos(w.end ?? nowTick) - pos(w.start)) + '%', background: w.color || 'var(--acc)' }} />)}
+          {log.items.filter((i: any) => i.kind === 'work').map((w: any) => <div key={'w' + w.span_id} className="c24 work" title={`${w.title} ${clockS(w.start)}–${w.end ? clockS(w.end) : 'now'}`} style={{ left: pos(w.start) + '%', width: Math.max(0.2, pos(w.end ?? nowTick) - pos(w.start)) + '%', background: w.color || 'var(--acc)', ...lane(w) }} />)}
+          {log.items.filter((i: any) => i.kind === 'background').map((w: any) => { const end = w.end ?? nowTick, a = pos(w.start), b = ymd(new Date(end)) > date ? 100 : pos(end)
+            return <div key={'bg' + w.span_id} className="c24 bgt" title={`${w.title} (background) ${clockS(w.start)}–${w.end ? clockS(w.end) : 'now'}`} style={{ left: a + '%', width: Math.max(0.2, b - a) + '%', background: w.color || 'var(--acc)' }} /> })}
           {isToday && <div className="c24 now" style={{ left: pos(nowTick) + '%' }} />}
         </div>
         <div className="c24ticks" aria-hidden="true">{[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => <span key={h} style={{ left: (h / 24) * 100 + '%' }}>{String(h % 24).padStart(2, '0')}</span>)}</div>
-        <div className="row small mute" style={{ marginTop: 6 }}><span>solid = work</span><span>hatched = break</span><span>outline = present but not logged</span></div>
+        <div className="row small mute" style={{ marginTop: 6 }}><span>solid = work</span><span>hatched = break</span><span>outline = present but not logged</span>{log.items.some((i: any) => i.kind === 'background') && <span>thin line = background</span>}</div>
       </div>
 
-      {log.overlaps > 0 && <div className="banner"><Icon name="alert" /><span><b>{log.overlaps} items overlap in time</b> (marked “overlaps” below). Overlapping time is counted twice in Worked; adjust the times if that is not what you meant.</span></div>}
+      {log.shared.map((g: any) => <SharedCard key={g.tasks.map((t: any) => t.id).join('-')} g={g} onSaved={reload} />)}
+      {log.clashes > 0 && <div className="banner"><Icon name="alert" /><span><b>Some work overlaps a break</b> (marked “during a break” below). It still counts as worked; adjust the times if that is not what you meant.</span></div>}
       <div className="row" style={{ margin: '4px 0 8px' }}>
         <h2 className="sec" style={{ margin: 0 }}>Timeline</h2>
         <span className="right row">
@@ -111,11 +134,11 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
               <span className="acts2"><button className="btn" onClick={() => setAdd({ start: clockS(i.start), end: clockS(i.end) })}>Log work</button>
                 <button className="btn ghost" onClick={() => setBrk({ preset: { start: clockS(i.start), end: clockS(i.end) } })}>It was a break</button></span></li>
             if (i.kind === 'break') return <li key={k} className="dbrk">{t}<span className="dd">{fmtDur(i.seconds)}</span>
-              <span><Icon name="coffee" size={14} /> <b>{i.label || 'Break'}</b>{i.overlap && <span className="pill" style={{ color: 'var(--warn)' }}>overlaps</span>}{i.running && <span className="pill">on now</span>}</span>
+              <span><Icon name="coffee" size={14} /> <b>{i.label || 'Break'}</b>{i.clash && <span className="pill" style={{ color: 'var(--warn)' }}>overlaps work</span>}{i.running && <span className="pill">on now</span>}</span>
               <span className="acts2"><button className="iconbtn" aria-label={`Edit ${i.label || 'break'}`} title="Edit break" onClick={() => setBrk({ b: log && { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })}><Icon name="edit" /></button></span></li>
             return <li key={k} className="dwork">{t}<span className="dd">{fmtDur(i.seconds)}</span>
               <span><Dot color={i.color} size={9} /> <button className="rowtitle" onClick={() => { const e = entry(i.entry_id); e ? setEdit(e) : toast('Open it from Entries', { kind: 'info' }) }}><span className="sr">Edit </span>{i.title}</button>
-                {i.project && <span className="pill">{i.project}</span>}{i.overlap && <span className="pill" style={{ color: 'var(--warn)' }}>overlaps</span>}{i.series_days > 1 && <span className="pill" title="This task continues on other days">↔ {i.series_days} days</span>}{i.starred && <Icon name="star" size={13} fill />}</span>
+                {i.project && <span className="pill">{i.project}</span>}{i.kind === 'background' && <span className="pill"><Icon name="layers" size={12} /> background, adds no hours</span>}{i.kind === 'work' && i.seconds - i.counted > 1 && <span className="pill">shared, counts {fmtDur(i.counted)}</span>}{i.clash && <span className="pill" style={{ color: 'var(--warn)' }}>during a break</span>}{i.series_days > 1 && <span className="pill" title="This task continues on other days">↔ {i.series_days} days</span>}{i.starred && <Icon name="star" size={13} fill />}</span>
               <span className="acts2"><button className="iconbtn" aria-label={`Edit ${i.title}`} title="Edit entry" onClick={() => { const e = entry(i.entry_id); e && setEdit(e) }}><Icon name="edit" /></button></span></li>
           })}</ol>}
 

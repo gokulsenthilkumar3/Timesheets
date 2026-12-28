@@ -11,6 +11,8 @@ declare global {
       backupStatus: () => Promise<{ dir: string; last: string | null }>
       restoreBackup: () => Promise<string | null>
       closeQuick: () => Promise<void>
+      closeSwitch: () => Promise<void>
+      openSwitch: () => Promise<void>
       setAutostart: (on: boolean) => Promise<boolean>
       getAutostart: () => Promise<boolean>
       lockState: () => Promise<{ hasPin: boolean; locked: boolean; retryInMs: number }>
@@ -27,7 +29,7 @@ declare global {
         onProgress: (cb: (p: { name: string; pct: number; file: string }) => void) => () => void
       }
       testReminder: () => Promise<boolean>
-      applyHotkeys: () => Promise<{ quick: boolean; timer: boolean }>
+      applyHotkeys: () => Promise<{ quick: boolean; timer: boolean; switch: boolean }>
       onReminder: (cb: (due: { id: number; kind: string; label: string | null }[]) => void) => () => void
       onIdle: (cb: () => void) => () => void
       testIdle: (v: number | null) => Promise<boolean>

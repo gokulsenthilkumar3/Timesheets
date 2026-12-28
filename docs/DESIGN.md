@@ -232,3 +232,14 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 **Idle detection with the real Windows counter** (no test hook): the OS counter and Electron's reading both climb while idle and reset to 0 on real input (verified with a synthetic mouse event); a real 14 minute absence produced exactly one event starting at the true last input. An earlier run reported one absence twice; not reproduced, so overlapping events are now merged into one. Lock/sleep/resume events were NOT exercised on a real session.
 **Screen reader:** read through Chromium's accessibility tree (what NVDA/Narrator get): 1,766 nodes, 564 controls, every page, settings tab and dialog: 0 unnamed controls, one h1 per page, no skipped heading levels, landmarks, polite live region for toasts, dialogs expose only their own content (the page behind is inert). Fixed: skipped heading levels, an unnamed list in the command palette, the page behind a dialog being reachable. NOT done: listening with an actual screen reader.
 **Soak:** 30 days of data (120 entries), timer running: memory flat (400 MB for all processes, +3 MB in 3 minutes). Found and fixed: the pulsing "running" dot kept the GPU redrawing 60x/s (up to 2.2 CPU-s per 6 s idle); now 0.11-0.28 on every page.
+
+## 20. Parallel work (added, schema v3)
+| Topic | Decision | Why |
+|---|---|---|
+| Timers | one focus timer, any number of background ones (`uq_one_running_span` covers focus only) | attention is on one task; logged hours must not exceed the time present |
+| Shared time | `core/share.ts` splits every overlapping second by `entry.share_weight`; `entry.seconds` stores what a task earns, `entry_span.seconds` stays the time on the clock | every report reads `entry.seconds`, so nothing can count twice |
+| Recompute | any change to a day's sessions recomputes that whole day (`main/credit.ts`) | one task's time depends on the others |
+| Background | `is_background=1`, seconds always 0, not capped at midnight, untouched by breaks and check-out | it adds no hours, so it cannot distort a day |
+| Quick switch | same title + project = one task, pinned first, then latest activity (60 days) | typing a title again must not create a second row |
+
+**Limits:** duration-only entries have no times, so they cannot be shared; work logged during a break still counts and is only flagged; a focus timer still stops counting at midnight.

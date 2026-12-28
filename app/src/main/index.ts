@@ -14,6 +14,7 @@ import icon from '../../resources/icon.png?asset'
 
 let win: BrowserWindow | null = null
 let quick: BrowserWindow | null = null
+let switcher: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
 let hiddenAt: number | null = null
@@ -58,6 +59,12 @@ function showQuick() {
   quick.on('blur', () => { /* stay open until Esc/save so it doesn't vanish mid-typing */ })
 }
 
+function showSwitch() {
+  if (switcher && !switcher.isDestroyed()) { switcher.show(); switcher.focus(); switcher.webContents.send('focus'); return }
+  switcher = makeWindow({ width: 520, height: 520, resizable: false, alwaysOnTop: true, title: 'Switch task', minimizable: false }, '#switch')
+  switcher.once('ready-to-show', () => switcher!.show())
+}
+
 function buildTray() {
   tray = new Tray(nativeImage.createFromPath(icon).resize({ width: 16, height: 16 }))
   tray.setToolTip('Timesheets')
@@ -73,6 +80,11 @@ function buildTray() {
       { label: 'Check out', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); api.checkOut(); refresh(); win?.webContents.send('changed') } },
       { label: t.onBreak ? 'End break' : 'Start break', enabled: !!t.day?.checkin_at && !t.day?.checkout_at, click: () => { if (lock.isLocked()) return showMain(); t.onBreak ? api.endBreak() : api.startBreak(); refresh(); win?.webContents.send('changed') } },
       { label: 'Start / stop timer  (Ctrl+Alt+T)', click: () => { toggleTimerKey(); refresh() } },
+      { label: 'Switch to', enabled: !lock.isLocked(), submenu: [
+        ...(lock.isLocked() ? [] : api.quickTasks()).filter(q => !q.running).map(q => ({ label: `${q.pinned ? '★ ' : ''}${q.title}${q.project ? `  (${q.project})` : ''}`.replace(/&/g, '&&'),
+          click: () => { if (lock.isLocked()) return showMain(); api.continueEntry(q.id); refresh(); broadcast('changed') } })),
+        { type: 'separator' as const }, { label: 'All tasks…', click: showSwitch }] },
+      ...(t.background ?? []).map((b: any) => ({ label: `Stop background: ${b.title}`.replace(/&/g, '&&'), click: () => { if (lock.isLocked()) return showMain(); api.stopEntry(b.id); refresh(); broadcast('changed') } })),
       { label: t.running ? `Stop timer${lock.isLocked() ? '' : ` (${t.running.title})`}` : 'No timer running', enabled: !!t.running, click: () => { if (lock.isLocked()) return showMain(); api.stopTimer(); refresh(); win?.webContents.send('changed') } },
       { label: 'Lock now', enabled: lock.hasPin() && !lock.isLocked(), click: () => lock.lockNow() },
       { type: 'separator' },
@@ -85,11 +97,11 @@ function buildTray() {
 }
 
 /** Global shortcuts (editable in Settings). Returns which ones the OS accepted. */
-function applyHotkeys(): { quick: boolean; timer: boolean } {
+function applyHotkeys(): { quick: boolean; timer: boolean; switch: boolean } {
   globalShortcut.unregisterAll()
-  const st = api.getSettings(); const q = st.hotkey_quick || 'Control+Alt+L', t = st.hotkey_timer || 'Control+Alt+T'
+  const st = api.getSettings(); const q = st.hotkey_quick || 'Control+Alt+L', t = st.hotkey_timer || 'Control+Alt+T', w = st.hotkey_switch || 'Control+Alt+S'
   const reg = (acc: string, fn: () => void) => { try { return globalShortcut.register(acc, fn) } catch { return false } }
-  return { quick: reg(q, showQuick), timer: reg(t, toggleTimerKey) }
+  return { quick: reg(q, showQuick), timer: reg(t, toggleTimerKey), switch: reg(w, showSwitch) }
 }
 function toggleTimerKey() {
   if (lock.isLocked()) { showMain(); return }
@@ -161,6 +173,8 @@ function registerIpc() {
     n.show(); setTimeout(() => fin({ ok: false, error: 'Windows did not confirm it. Check Focus Assist / notification settings, and use the installed app.' }), 4000)
   })))
   ipcMain.handle('quick:close', () => { quick?.hide() })
+  ipcMain.handle('switch:close', () => { switcher?.hide() })
+  ipcMain.handle('switch:open', () => showSwitch())
   ipcMain.handle('autostart:set', (_e, on: boolean) => { app.setLoginItemSettings({ openAtLogin: on }); return app.getLoginItemSettings().openAtLogin })
   // ---- voice dictation: local Whisper. Audio arrives as 16 kHz samples, is transcribed in a worker and discarded; only text returns.
   ipcMain.handle('voice:status', guard(() => voice.status(api.getSettings().voice_model)))
