@@ -6,16 +6,16 @@
 
 ## First time (from the repository root)
 ```
-fly auth signup                                   # or: fly auth login
-fly apps create <name>
-fly secrets set TIMESHEETS_SETUP_CODE=<20+ random characters> --stage -a <name>
-fly deploy --ha=false -a <name>                   # one machine only: it owns the disk
+flyctl auth signup                                   # or: flyctl auth login
+flyctl apps create <name>
+flyctl secrets set TIMESHEETS_SETUP_CODE=<20+ random characters> --stage -a <name>
+flyctl deploy --ha=false -a <name>                   # one machine only: it owns the disk
 ```
 Open `https://<name>.fly.dev` and create your account with the setup code. Sign-up then closes.
 
 ## Later
-- New version: `fly deploy --ha=false -a <name>`
-- Forgotten password: `fly ssh console -a <name> -C "setpriv --reuid=node --regid=node --init-groups node /srv/server/index.mjs --reset-password you@example.com"`
-- Snapshots (kept 30 days): `fly volumes list -a <name>`, then `fly volumes snapshots list <volume id>`
+- New version: `flyctl deploy --ha=false -a <name>`
+- Forgotten password: `flyctl ssh console -a <name> -C "setpriv --reuid=node --regid=node --init-groups node /srv/server/index.mjs --reset-password you@example.com"`
+- Snapshots (kept 30 days): `flyctl volumes list -a <name>`, then `flyctl volumes snapshots list <volume id>`
 - Never run two machines: each would have its own disk and its own data.
 - Keep your own copy too: Settings -> Data & backup -> Download a copy.
