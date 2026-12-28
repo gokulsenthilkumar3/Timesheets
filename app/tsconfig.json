@@ -4,5 +4,5 @@
     "jsx": "react-jsx", "strict": true, "skipLibCheck": true, "esModuleInterop": true,
     "types": ["node", "vite/client"], "noEmit": true, "resolveJsonModule": true
   },
-  "include": ["src", "electron.vite.config.ts"]
+  "include": ["src", "electron.vite.config.ts", "vite.web.config.ts", "vite.server.config.ts"]
 }

@@ -57,6 +57,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     </div>, document.body)}</ToastCtx.Provider>)
 }
 
+/** Phones and tablets: focusing a field opens the keyboard over the page, so nothing is focused automatically there. */
+export const TOUCH = window.matchMedia('(hover: none)').matches
+
 // ---------- modal (focus moves in, is trapped, and returns to the trigger; Esc closes) ----------
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 /** A form inside a Modal calls this with true while it has unsaved changes; closing then asks first. */
@@ -72,7 +75,7 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
   useEffect(() => {
     const el = ref.current!
     const items = () => [...el.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(n => n.offsetParent !== null)
-    if (!el.contains(document.activeElement)) { const l = items(); (l.find(n => n.getAttribute('aria-label') !== 'Close') ?? l[0] ?? el).focus() }
+    if (!el.contains(document.activeElement)) { const l = items(); (TOUCH ? el : l.find(n => n.getAttribute('aria-label') !== 'Close') ?? l[0] ?? el).focus({ preventScroll: true }) }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); requestClose.current(); return }
       if (e.key !== 'Tab') return

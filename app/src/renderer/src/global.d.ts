@@ -3,6 +3,16 @@ export interface VoiceStatus { selected: string; busy: string | null; models: { 
 declare global {
   interface Window {
     ts: {
+      /** only on the website: account functions */
+      web?: {
+        email: string; timezone: string
+        signOut: (everywhere: boolean) => Promise<void>
+        changePassword: (current: string, next: string) => Promise<void>
+        setTimezone: (z: string) => Promise<void>
+        importBackup: () => Promise<number | null>
+        exportBackup: () => void
+        onSwitch: (cb: (open: boolean) => void) => () => void
+      }
       call: <T = any>(name: string, ...args: unknown[]) => Promise<T>
       saveText: (name: string, content: string) => Promise<string | null>
       importCsv: () => Promise<number>

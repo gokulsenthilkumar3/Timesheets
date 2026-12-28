@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { call } from './hooks'
+import { call, WEB } from './hooks'
 import { Modal, TimeInput } from './ui'
 
 /** First-run setup: target hours + reminder times. Shown once (setting `onboarded`). */
@@ -17,14 +17,14 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   }
   return (
     <Modal title="Welcome to Timesheets" onClose={() => call('setSetting', 'onboarded', '1').then(onDone)} width={520}>
-      <p className="mute" style={{ marginTop: 0 }}>Private, local, manual. Three quick settings so reminders fit your day. You can change all of this later in Settings.</p>
+      <p className="mute" style={{ marginTop: 0 }}>{WEB ? 'Your private work log, on every device.' : 'Private, local, manual.'} A few quick settings so reminders fit your day. You can change all of this later in Settings.</p>
       <div className="grid">
         <label>Target hours per day<input type="number" step="0.5" value={target} onChange={e => setTarget(e.target.value)} /></label>
         <label>Remind me to check in at<TimeInput seconds={false} value={cin} onChange={setCin} /></label>
         <label>Remind me to check out at<TimeInput seconds={false} value={cout} onChange={setCout} /></label>
         <label>Nudge to log every (min)<input type="number" min={15} value={nudge} onChange={e => setNudge(e.target.value)} /></label>
       </div>
-      <p className="mute small">Tip: <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> quick-add from anywhere, <kbd>Ctrl</kbd>+<kbd>K</kbd> command palette, <kbd>N</kbd> new entry.</p>
+      <p className="mute small kbdhint">Tip: {!WEB && <><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>L</kbd> quick-add from anywhere, </>}<kbd>Ctrl</kbd>+<kbd>K</kbd> command palette, <kbd>N</kbd> new entry.</p>
       <div className="row"><button className="btn pri" onClick={finish}>Save and start</button></div>
     </Modal>)
 }

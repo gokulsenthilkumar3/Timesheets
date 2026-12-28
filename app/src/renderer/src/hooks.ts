@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 
+/** true on the website, false in the desktop app. Global shortcuts, tray, voice, PIN and away detection exist only in the desktop app. */
+export const WEB = !!window.ts?.web
+
 export const call = <T = any>(name: string, ...a: unknown[]) => window.ts.call<T>(name, ...a)
 
 /** Turn a rejected IPC call into a visible toast (LOCKED is handled by the lock screen instead). */

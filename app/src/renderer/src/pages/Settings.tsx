@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { call, useData } from '../hooks'
+import { call, useData, WEB } from '../hooks'
 import { Chips, Dot, Icon, TimeInput, useToast } from '../ui'
 import { getThemePref, setThemePref, ThemePref } from '../theme'
 import type { VoiceStatus } from '../global'
+import { WebAccount, WebData, WebNotify } from '../WebSettings'
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const KINDS: Record<string, string> = { checkin: 'Check-in reminder', checkout: 'Check-out reminder', log_nudge: 'Nudge to log', timer_running: 'Timer still running', weekly_review: 'Weekly review', idle: 'Idle', break_over: 'Break over', custom: 'Custom' }
@@ -23,10 +24,10 @@ export function Settings() {
   const [sec, setSec] = useState({ hasPin: false, cur: '', next: '', next2: '', msg: '' })
   const [np, setNp] = useState({ project: '', category: '', source: '' })
   const [vs, setVs] = useState<VoiceStatus | null>(null); const [dl, setDl] = useState<{ name: string; pct: number } | null>(null)
-  useEffect(() => { window.ts.voice.status().then(setVs); return window.ts.voice.onProgress(p => setDl({ name: p.name, pct: p.pct })) }, [])
+  useEffect(() => { if (WEB) return; window.ts.voice.status().then(setVs); return window.ts.voice.onProgress(p => setDl({ name: p.name, pct: p.pct })) }, [])
   const [bk, setBk] = useState<{ dir: string; last: string | null } | null>(null)
   const refreshBk = () => window.ts.backupStatus().then(setBk)
-  useEffect(() => { if (tab === 'data') refreshBk() }, [tab])
+  useEffect(() => { if (tab === 'data' && !WEB) refreshBk() }, [tab])
   const vErr = (e: any) => toast(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'bad' })
   const refreshSec = () => window.ts.lockState().then(x => setSec(p => ({ ...p, hasPin: x.hasPin })))
   useEffect(() => { call('getSettings').then(setS); call('listReminders').then(setRem); window.ts.getAutostart().then(setAuto); refreshSec() }, [])
@@ -35,23 +36,24 @@ export function Settings() {
   const saveRem = (r: any) => call('saveReminder', r).then(x => { setRem(x); toast('Reminder saved', { kind: 'ok' }) })
 
   return (<><div className="pagehead"><h1>Settings</h1></div>
-    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags']].map(([k, l]) =>
+    <div className="tabs" role="tablist">{[['general', 'General'], ['reminders', 'Reminders'], ['voice', 'Voice'], ['security', 'Security'], ['data', 'Data & backup'], ['lists', 'Projects & tags'], ['account', 'Account']].filter(([k]) => WEB ? k !== 'voice' && k !== 'security' : k !== 'account').map(([k, l]) =>
       <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
     {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
       <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
-      <label>Away detection: ask after (minutes of no keyboard or mouse; 0 = off)<input type="number" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} />
-        <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>
+      {!WEB && <label>Away detection: ask after (minutes of no keyboard or mouse; 0 = off)<input type="number" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} />
+        <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>}
       <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>
       <label className="full">Workdays<DayPicker value={s.workdays ?? '1,2,3,4,5'} onChange={v => put('workdays', v)} /></label>
-      <label>Quick-add shortcut (global)<input value={s.hotkey_quick ?? 'Control+Alt+L'} onChange={e => put('hotkey_quick', e.target.value)} /></label>
+      {!WEB && <><label>Quick-add shortcut (global)<input value={s.hotkey_quick ?? 'Control+Alt+L'} onChange={e => put('hotkey_quick', e.target.value)} /></label>
       <label>Start / stop timer shortcut (global)<input value={s.hotkey_timer ?? 'Control+Alt+T'} onChange={e => put('hotkey_timer', e.target.value)} /></label>
       <label>Switch task shortcut (global)<input value={s.hotkey_switch ?? 'Control+Alt+S'} onChange={e => put('hotkey_switch', e.target.value)} /></label>
       <div className="row full"><button className="btn" onClick={async () => { const r = await window.ts.applyHotkeys(); toast(r.quick && r.timer && r.switch ? 'Shortcuts applied' : `Not accepted by Windows (already used or invalid): ${[!r.quick && 'quick-add', !r.timer && 'timer', !r.switch && 'switch task'].filter(Boolean).join(', ')}`, { kind: r.quick && r.timer && r.switch ? 'ok' : 'bad' }) }}>Apply shortcuts</button>
         <span className="mute small">Format: Control+Alt+L, Control+Shift+T, F9 …</span></div>
-      <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></div>}
+      <label className="inline full"><input type="checkbox" checked={auto} onChange={async e => setAuto(await window.ts.setAutostart(e.target.checked))} />Start with Windows (needed for reminders after a reboot; use the installed app, not dev mode)</label></>}</div>}
 
-    {tab === 'reminders' && <div className="card row"><button className="btn" onClick={async () => { const r = await window.ts.testNotification(); toast(r.ok ? 'Test notification sent. Did it appear?' : 'Notification problem: ' + r.error, { kind: r.ok ? 'ok' : 'bad' }) }}>Send test notification</button>
+    {tab === 'reminders' && WEB && <WebNotify />}
+    {tab === 'reminders' && !WEB && <div className="card row"><button className="btn" onClick={async () => { const r = await window.ts.testNotification(); toast(r.ok ? 'Test notification sent. Did it appear?' : 'Notification problem: ' + r.error, { kind: r.ok ? 'ok' : 'bad' }) }}>Send test notification</button>
       <span className="mute small">Windows only shows reminders for the installed app (it needs its Start-menu shortcut). Use this to check.</span></div>}
     {tab === 'reminders' && rem.map(r => <div className="card" key={r.id}>
       <div className="row"><label className="inline"><input type="checkbox" checked={!!r.is_enabled} onChange={e => { const n = { ...r, is_enabled: e.target.checked ? 1 : 0 }; upd(r.id, n); saveRem(n) }} /><b>{KINDS[r.kind] ?? r.kind}</b></label>
@@ -102,7 +104,9 @@ export function Settings() {
       <label style={{ marginTop: 14, maxWidth: 360 }}>Auto-lock after hidden in tray (minutes, 0 = immediately)
         <input type="number" min={0} value={s.lock_after_min ?? '5'} onChange={e => { setS({ ...s, lock_after_min: e.target.value }); window.ts.setLockAfter(+e.target.value) }} /></label></div>}
 
-    {tab === 'data' && <div className="card">
+    {tab === 'data' && WEB && <WebData />}
+    {tab === 'account' && WEB && <WebAccount />}
+    {tab === 'data' && !WEB && <div className="card">
       <label style={{ maxWidth: 520 }}>Backup folder (blank = TimesheetsBackups in your user folder; avoid OneDrive and other synced folders)<input value={s.backup_dir ?? ''} onChange={e => put('backup_dir', e.target.value)} onBlur={refreshBk} /></label>
       <div className="row" style={{ marginTop: 12 }}>
         <button className="btn pri" onClick={() => window.ts.backupNow().then(p => { toast('Backup saved: ' + p, { kind: 'ok' }); refreshBk() }).catch(vErr)}>Back up now</button>

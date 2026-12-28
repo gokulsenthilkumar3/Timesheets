@@ -243,3 +243,16 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Quick switch | same title + project = one task, pinned first, then latest activity (60 days) | typing a title again must not create a second row |
 
 **Limits:** duration-only entries have no times, so they cannot be shared; work logged during a break still counts and is only flagged; a focus timer still stops counting at midnight.
+
+## 21. Website (added)
+| Topic | Decision | Why |
+|---|---|---|
+| Logic | the server calls the same `main/api.ts` as the desktop app | one set of rules for hours, one set of tests |
+| Accounts | one SQLite file per account (`withDb`), sign-in data in a separate `accounts.db` | no query can reach another account's work |
+| Time zone | each request runs with `TZ` set to the account's zone (all logic is synchronous) | "today" is the user's day, not the server's; a device in another zone gets a warning |
+| Screens | same React screens; `web/bridge.ts` provides `window.ts` over HTTP | nothing is built twice |
+| Live updates | server-sent events, one connection per tab | start on the laptop, stop on the phone |
+| Sign-in | scrypt, random session token stored hashed, HttpOnly + SameSite=Strict cookie, 30 days, slowed after 5 wrong tries | |
+| Uploads | rows of a backup are copied into a fresh database | nothing else in an uploaded file is ever used |
+
+**Limits:** needs a connection (nothing is queued offline); reminders only while a tab is open; no password reset or email yet; one server process with its own disk; not deployed.

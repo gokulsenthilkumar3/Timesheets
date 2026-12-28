@@ -35,3 +35,16 @@ npm test           # unit/integration tests
 - **PIN lock** (Settings -> Security): scrypt-hashed PIN; locks at app start, when Windows locks the screen, after being hidden in the tray for N minutes, or via tray "Lock now". While locked, every data call is refused by the main process, and wrong PINs are rate-limited. It is an app lock, not disk encryption (the .db file is not encrypted; use BitLocker).
 - **Icon**: regenerate with `cd app && npx electron build/make-icon.cjs` (writes `resources/icon.png` and `build/icon.ico`).
 - **UI**: light/dark/system theme, toasts with Undo, `Ctrl+K` command palette, shortcuts `N` (new entry) and `/` (search), Week grid page, day timeline, project colours, first-run setup. Insights estimates presence from logged time on days without a check-out (marked "estimated").
+
+## The website (`app/src/server`, `app/src/web`)
+The same screens in a browser, for laptop, phone, office PC or virtual machine. Not online yet: it runs on this PC.
+
+```
+cd app
+npm run web:build     # builds dist/web (site) and dist/server
+npm run web           # http://localhost:4820, this PC only
+npm run web:lan       # also reachable from a phone on the same Wi-Fi (not encrypted: trusted networks only)
+```
+- Data: `TimesheetsServer` in your user folder (`TIMESHEETS_DATA` changes it). It is separate from the desktop app's data; move entries with Settings -> Data & backup on both sides.
+- The first account can be created on this PC, or elsewhere with the setup code printed at start. After that, sign-up is closed unless `TIMESHEETS_OPEN_SIGNUP=1`.
+- Desktop app only: global shortcuts, tray, away detection, voice, PIN, reminders while closed.

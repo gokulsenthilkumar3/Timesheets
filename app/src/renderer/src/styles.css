@@ -148,3 +148,39 @@ label{min-width:0}label>input,label>select,label>textarea{max-width:100%}
 .c24.bgt{top:auto;bottom:0;height:5px;opacity:.9}
 main{position:relative}                      /* keeps screen-reader-only text inside the scrolling area (it gave the window a second scrollbar) */
 .erow .acts{min-width:180px;justify-content:flex-end}
+
+/* ---- website: sign-in, offline notice ---- */
+.login{min-height:100dvh;display:grid;place-items:center;padding:16px}.login .card{width:min(380px,100%);display:grid;gap:12px;padding:24px;justify-items:stretch}
+.login img{justify-self:center;border-radius:12px}.login h1{text-align:center}.login .err{color:var(--bad)}.login .link{justify-self:center;min-height:32px}
+.offline{position:fixed;top:0;left:0;right:0;z-index:70;background:var(--warn);color:#1a1200;text-align:center;padding:6px;font-weight:600}:root[data-theme=light] .offline{color:#fff}
+.who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.moreb,.scrim{display:none!important}
+.web .mic{display:none}.web .micwrap input,.web .micwrap textarea{padding-right:10px}
+
+/* ---- touch: no hover, bigger targets ---- */
+@media (hover:none){.erow .acts{opacity:1}.wk .plus{opacity:.6}.kbdhint,nav kbd{display:none}.iconbtn,.qst .iconbtn{width:38px;height:38px}.btn,.chip{min-height:40px}.qsb{min-height:38px}}
+
+/* ---- phone ---- */
+@media (max-width:640px){
+  input,select,textarea{font-size:16px}      /* smaller text makes iPhones zoom in on every field */
+  .app{display:block;height:100dvh}
+  main{height:100dvh;padding:12px 12px calc(76px + env(safe-area-inset-bottom));padding-top:calc(12px + env(safe-area-inset-top))}
+  nav{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:4px 4px calc(4px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line)}
+  nav .brand,nav button.nav.extra,nav .foot{display:none}
+  nav button.nav{flex-direction:column;justify-content:center;gap:2px;padding:6px 2px;min-height:52px;font-size:11px;text-align:center}nav button.nav .lbl{display:inline}nav button.nav.on{box-shadow:inset 0 3px var(--acc);border-radius:0 0 8px 8px}
+  .moreb{display:flex!important;order:1}
+  nav.open{border-radius:14px 14px 0 0}nav.open button.nav.extra{display:flex;order:2}nav.open .foot{display:contents}nav.open .foot .nav{order:2}nav.open .foot>span{display:block;order:3;grid-column:1/-1;text-align:center;padding:8px;font-size:12px}
+  nav.open~.scrim{display:block!important;position:fixed;inset:0;background:#0008;z-index:39}
+  .pagehead .right{margin-left:0;width:100%}.pagehead .right .btn{flex:1}
+  .stats{grid-template-columns:1fr 1fr;gap:8px}.stat b{font-size:19px}.stats>.stat:last-child:nth-child(odd){grid-column:1/-1}
+  .qlog{grid-template-columns:1fr 1fr 1fr}.qlog>label{grid-column:auto!important}.qlog>label>input{width:100%}.qlog>.micwrap,.qlog>.row{grid-column:1/-1}.qlog>label:nth-child(5){grid-column:1/-1!important}
+  .srow{grid-template-columns:1fr 1fr 38px}.srow>input[type=date]{grid-column:1/-1}.srdur{order:1;grid-column:1/-1}.qlog>.row .btn{flex:1}
+  .erow{grid-template-columns:14px minmax(0,1fr) auto;gap:4px 8px}.erow .acts{grid-column:1/-1;min-width:0;justify-content:space-between}.erow .sessline{max-width:150px}
+  .qs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.qs>*{flex:none}
+  .share{flex-wrap:wrap}.share .grow{flex:1 0 85%}.share .cnt{margin-left:auto}
+  .c24ticks span:nth-child(even){display:none}
+  .overlay{padding-top:0;place-items:end center}.modal{width:100%!important;max-width:100vw;max-height:92dvh;border-radius:16px 16px 0 0;padding-bottom:calc(18px + env(safe-area-inset-bottom))}
+  .toasts{left:12px;right:12px;bottom:calc(72px + env(safe-area-inset-bottom))}.toast{min-width:0}
+  .tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.tabs button{flex:none}
+  .pal{width:auto}
+}

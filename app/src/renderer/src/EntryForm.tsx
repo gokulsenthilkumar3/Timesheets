@@ -2,7 +2,7 @@ import { useContext, useEffect, useRef, useState } from 'react'
 import { parseDurationSec, parseClock, fmtClockSec, atLocal, fmtDur, durToInput } from '../../core/time'
 import { interpretSpoken } from '../../core/spoken'
 import { call, useData, ymd, secOfDayLocal, hm } from './hooks'
-import { DirtyCtx, Icon, TimeInput, useToast } from './ui'
+import { DirtyCtx, Icon, TimeInput, TOUCH, useToast } from './ui'
 import { DictationStatus, MicButton, useDictation } from './voice'
 
 export interface Initial { id?: number; title?: string; minutes?: number; seconds?: number; series_days?: number; running_since?: string | null; presetSession?: { date: string; start: string; end: string }; details?: string | null; impact?: string | null; project?: string | null
@@ -52,7 +52,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   /** Show an error, mark the offending field (aria-invalid + aria-describedby) and move focus to it. */
   const fail = (m: string, field: 'title' | 'dur' | null = null) => { setErr(m); setBad(field); (field === 'dur' ? durRef : titleRef).current?.focus() }
   const a11y = (field: 'title' | 'dur') => ({ 'aria-invalid': bad === field || undefined, 'aria-describedby': bad === field ? 'entry-err' : undefined } as const)
-  useEffect(() => { if (autoFocus) titleRef.current?.focus() }, [focusSignal, autoFocus])
+  useEffect(() => { if (autoFocus && !TOUCH) titleRef.current?.focus() }, [focusSignal, autoFocus])
   useEffect(() => { if (!compact) return; const h = () => titleRef.current?.focus(); window.addEventListener('ts-focus-quicklog', h); return () => window.removeEventListener('ts-focus-quicklog', h) }, [compact])
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v }))
 
@@ -109,7 +109,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
       tags: f.tags.split(',').map(x => x.trim()).filter(Boolean) }
   }
   const remember = () => localStorage.setItem(LAST, JSON.stringify({ project: f.project, category: f.category, source: f.source }))
-  const reset = () => { setF(p => ({ ...p, title: '', dur: '', details: '', impact: '', ref: '', star: false, tags: '', bg: false })); setSessions([]); titleRef.current?.focus() }
+  const reset = () => { setF(p => ({ ...p, title: '', dur: '', details: '', impact: '', ref: '', star: false, tags: '', bg: false })); setSessions([]); if (!TOUCH) titleRef.current?.focus() }
 
   async function save() {
     setErr(''); setBad(null)
@@ -199,7 +199,7 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
         <label className="inline"><input type="checkbox" checked={f.star} onChange={e => set('star', e.target.checked)} /><Icon name="star" size={14} fill={f.star} /> Achievement</label>
         <label className="inline" title="For a build, a long test run or an AI agent: it runs beside your timer and adds no hours"><input type="checkbox" checked={f.bg} onChange={e => set('bg', e.target.checked)} /><Icon name="layers" size={14} /> Background</label>
         {compact && <button className="btn ghost right" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fewer details' : 'More details'}</button>}
-        {compact && <span className="mute small"><kbd>Enter</kbd> log · <kbd>Shift</kbd>+<kbd>Enter</kbd> timer</span>}
+        {compact && <span className="mute small kbdhint"><kbd>Enter</kbd> log · <kbd>Shift</kbd>+<kbd>Enter</kbd> timer</span>}
       </div>
     </div>
   )

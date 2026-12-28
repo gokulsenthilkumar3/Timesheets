@@ -1,7 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { app } from 'electron'
-import { join } from 'node:path'
-import { mkdirSync, copyFileSync, existsSync } from 'node:fs'
+import { copyFileSync, existsSync } from 'node:fs'
 import schema from '../../../docs/schema.sql?raw'
 import schemaV2 from '../../../docs/schema-v2.sql?raw'
 import schemaV3 from '../../../docs/schema-v3.sql?raw'
@@ -10,14 +8,18 @@ import { recomputeDay } from './credit'
 let db: DatabaseSync | null = null
 export const SCHEMA_VERSION = 3
 
-export function dbPath(): string {
-  const dir = app.getPath('userData')
-  mkdirSync(dir, { recursive: true })
-  return join(dir, 'timesheets.db')
+/** Open (and migrate) the DB and make it the current one. `file` can be ':memory:' for tests. */
+export function openDb(file: string): DatabaseSync { return (db = connect(file)) }
+
+/** Run synchronous work against another database (the web server has one per account), then switch back. */
+export function withDb<T>(d: DatabaseSync, fn: () => T): T {
+  if (depth > 0) throw new Error('withDb inside a transaction')
+  const prev = db; db = d
+  try { const r = fn(); if (r instanceof Promise) throw new Error('withDb needs synchronous work'); return r } finally { db = prev }
 }
 
-/** Open (and migrate) the DB. `file` can be ':memory:' for tests. */
-export function openDb(file: string = dbPath()): DatabaseSync {
+/** Open and migrate a database without making it the current one. */
+export function connect(file: string): DatabaseSync {
   const d = new DatabaseSync(file)
   d.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;')
   const ver = () => (d.prepare('PRAGMA user_version').get() as { user_version: number }).user_version
@@ -38,7 +40,6 @@ export function openDb(file: string = dbPath()): DatabaseSync {
   // Speed-only indexes (idempotent, no schema-version change): per-day totals, breaks per day, and the one-running-timer lookups.
   d.exec(`CREATE INDEX IF NOT EXISTS idx_entry_day ON entry(work_day_id) WHERE deleted_at IS NULL;
           CREATE INDEX IF NOT EXISTS idx_break_day ON day_break(work_day_id);`)
-  db = d
   return d
 }
 
