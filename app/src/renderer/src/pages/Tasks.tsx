@@ -66,17 +66,17 @@ export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Boa
     {sel ? <input type="checkbox" className="selbox" aria-label={`Select ${t.title}`} checked={sel.on} onChange={sel.toggle} /> : <input type="checkbox" aria-label={`${t.completed_at ? 'Reopen' : 'Finish'} ${t.title}`} checked={!!t.completed_at} onChange={() => act.tick(t)} />}
     <div className="tbody"><button className="rowtitle" onClick={() => (sel ? sel.toggle() : onOpen(t))}><span className="sr">Open </span>{t.title}</button>
       <div className="facts">
-        {t.priority > 0 && <span style={{ color: p[2] }}><Icon name="flag" size={12} fill /> {p[1]}</span>}
+        {t.priority > 0 && <span style={{ color: p[2] }} title={`Priority: ${p[1]}`}><Icon name="flag" size={12} fill /> <span className={line ? '' : 'sr'}>{p[1]}</span></span>}
         {t.due_date && <span className={late ? 'late' : ''}>{t.due_date === b.today ? 'Today' : fmtDate(t.due_date)}{t.due_time && ` ${t.due_time}`}{t.repeats && <> <Icon name="repeat" size={11} /><span className="sr">repeats</span></>}</span>}
         {line && t.project && <Tag color={t.project_color}>{t.project}</Tag>}
-        {!!t.is_personal && <span>Personal</span>}
-        {t.assignee && <span>→ {t.assignee}</span>}{t.created_by && <span>from {t.created_by}</span>}
-        {t.sub_total > 0 && <span title="Subtasks done">{t.sub_done}/{t.sub_total} done</span>}
+        {line && !!t.is_personal && <span>Personal</span>}
+        {line && t.sub_total > 0 && <span title="Subtasks done">{t.sub_done}/{t.sub_total} done</span>}
         {(t.spent_sec > 0 || t.estimate_min) && <span className={over ? 'late' : ''} title={over ? 'More time than estimated' : 'Time logged / estimated'}>{t.spent_sec >= 60 ? fmtDur(Math.floor(t.spent_sec / 60) * 60) + (t.estimate_min ? ' of ' : '') : ''}{t.estimate_min ? fmtDur(t.estimate_min * 60) : ''}</span>}
-        {t.files > 0 && <span title="Files"><Icon name="file" size={11} /> {t.files}</span>}{t.comments > 0 && <span title="Comments"><Icon name="chat" size={11} /> {t.comments}</span>}
-        {t.tags.map((g: string) => <span key={g}>#{g}</span>)}
+        {t.assignee && <span>→ {t.assignee}</span>}{t.created_by && <span>from {t.created_by}</span>}
+        {line && t.files > 0 && <span title="Files"><Icon name="file" size={11} /> {t.files}</span>}{line && t.comments > 0 && <span title="Comments"><Icon name="chat" size={11} /> {t.comments}</span>}
+        {line && t.tags.map((g: string) => <span key={g}>#{g}</span>)}
       </div>{!!t.estimate_min && t.spent_sec >= 60 && <div className={'tprog' + (over ? ' over' : '')}><i style={{ width: Math.min(100, (t.spent_sec / 60 / t.estimate_min) * 100) + '%' }} /></div>}</div>
-    {!sel && <div className="tacts">{!line && t.project && <Tag color={t.project_color}>{t.project}</Tag>}
+    {!sel && <div className="tacts">{!line && (t.project || !!t.is_personal) && <Tag color={t.project_color}>{t.project ?? 'Personal'}</Tag>}
       {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to another column" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
       {!t.completed_at && <button className={'iconbtn' + (t.my_day ? ' on' : '')} aria-pressed={!!t.my_day} aria-label={`My day: ${t.title}`} title={t.my_day ? 'Remove from My day' : 'Add to My day'} onClick={() => act.myDay(t)}><Icon name="sun" /></button>}
       {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className={'btn tgo' + (t.running_since ? ' stopit' : '')} aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill size={12} /> {t.running_since ? 'Stop' : 'Start'}</button>}

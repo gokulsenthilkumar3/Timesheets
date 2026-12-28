@@ -58,7 +58,7 @@ export function Today() {
 
     <div className="split">
       <div>
-        <input className="plan" aria-label="Plan for today" value={plan} onChange={e => setPlan(e.target.value)} onBlur={savePlan} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder={inn ? 'What would make today a good day?' : 'Plan for today (saved when you check in)'} />
+        <label className="plan"><b>Plan for today</b><input value={plan} onChange={e => setPlan(e.target.value)} onBlur={savePlan} onKeyDown={e => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} placeholder={inn ? 'What would make today a good day?' : 'Plan for today (saved when you check in)'} /></label>
         <TodayTasks />
         <section className="block"><div className="bhead"><h2>Logged today</h2><span className="cnt2">{t.entries.length}</span></div>
           {t.entries.length ? <div className="entries">{t.entries.map((e: any) => <EntryRow key={e.id} e={e} onEdit={setEdit} onChanged={all} />)}</div>

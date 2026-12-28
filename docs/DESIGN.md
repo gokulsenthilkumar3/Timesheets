@@ -314,3 +314,5 @@ Chosen by the user from three drawn directions (`ui-options.html`): panels as th
 | Controls | every input has an edge; Start and Stop are labelled; nothing needed appears only on hover | the plain look in 0.5.0 hid what could be clicked |
 | Today | four panels (Logged, Present, Not logged with "Log it", To do today), then tasks and entries beside the timeline | |
 | Board | the column's own colour tints its heading and background; cards stay white | colour shows state without tiring |
+| Timer bar | one row while a timer runs; the input opens with "Switch" or N (always open on Today on a wide screen) | leaves the page its height, most of all on a phone |
+| Cards on the board | one line of facts; tags, steps and files show in the list and in the open task | more tasks fit on the screen |

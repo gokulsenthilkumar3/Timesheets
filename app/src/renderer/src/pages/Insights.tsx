@@ -39,13 +39,10 @@ export function Insights() {
       <div className="right"><Chips value={range} onChange={setRange} options={[{ v: 7, label: '7 days' }, { v: 30, label: '30 days' }, { v: 90, label: '90 days' }, { v: 365, label: 'Year' }, { v: 0, label: 'YTD' }]} /></div></div>
     {r.daysCounted === 0 ? <div className="card"><Empty icon="chart" title="No finished days in this range yet" hint="Averages appear once a past day has logged time, or you check out." /></div> : <>
       {r.estimatedDays > 0 && <div className="banner"><Icon name="alert" /> {r.estimatedDays} of {r.daysCounted} days have no check-out, so their hours are estimated from logged time. Check out each day for exact numbers.</div>}
-      <div className="stats">
-        <div className="stat"><span>Average / day</span><b>{hm(r.avgPresentPerDayMin)}</b><small>{r.daysCounted} days counted</small></div>
-        <div className="stat"><span>Average / week</span><b>{hm(r.avgPresentPerWeekMin)}</b><small>avg day × workdays</small></div>
-        <div className="stat"><span>This week so far</span><b style={{ color: !wkDelta ? undefined : wkDelta > 0 ? 'var(--ok)' : 'var(--warn)' }}>{wkDelta > 0 ? '+' : wkDelta < 0 ? '−' : ''}{hm(Math.abs(wkDelta))}</b><small>{hm(r.thisWeekMin)}, last week {hm(r.lastWeekMin)}</small></div>
-        <div className="stat"><span>Against target</span><b>{dv == null ? '–' : (dv >= 0 ? '+' : '−') + hm(Math.abs(dv))}</b><small>{hm(r.targetMin)} a day</small></div>
-        <div className="stat"><span>Coverage</span><b>{pct(r.coverage)}</b><small>exact days only</small></div>
-        <div className="stat"><span>Typical day</span><b>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</b><small>median in / out</small></div></div>
+      <div className="istats">
+        <div className="stat"><span>Average day</span><b>{hm(r.avgPresentPerDayMin)}</b><small>{dv == null ? `${r.daysCounted} days counted` : `Target ${hm(r.targetMin)}. ${hm(Math.abs(dv))} ${dv >= 0 ? 'over' : 'under'} in all, across ${r.daysCounted} days`}</small></div>
+        <div className="stat"><span>This week so far</span><b>{hm(r.thisWeekMin)}</b><small>{!wkDelta ? 'Same as last week' : <><span style={{ color: wkDelta > 0 ? 'var(--ok)' : 'var(--warn)', fontWeight: 600 }}>{wkDelta > 0 ? '+' : '−'}{hm(Math.abs(wkDelta))}</span> on last week by now ({hm(r.lastWeekMin)})</>}</small></div>
+        <dl className="stat"><div><dt>Average week</dt><dd>{hm(r.avgPresentPerWeekMin)}</dd></div><div title="Median check-in and check-out"><dt>Typical day</dt><dd>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</dd></div><div title="How much of your time present is logged. Exact days only"><dt>Share of your time logged</dt><dd>{pct(r.coverage)}</dd></div></dl></div>
       <div className="insrow"><section className="block"><div className="bhead"><h2>Hours per day</h2><span className="mute small">dashed line is your target{r.estimatedDays > 0 && ', pale bars are estimated'}</span></div><Trend daily={r.daily} target={r.targetMin} /></section>
       <section className="block"><div className="bhead"><h2>By weekday</h2></div>
         <div className="row" style={{ alignItems: 'flex-end', height: 168, gap: 6, flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
