@@ -45,3 +45,31 @@ export function deleteLookup(k: Kind, id: number) {
   kind(k); row(k, id); if (k !== 'tag' && users(k).some(([t, c]) => get(`SELECT 1 x FROM ${t} WHERE ${c}=? LIMIT 1`, id))) throw new Error('It is still used. Archive it, or join it with another one.')
   return tx(() => { if (k === 'tag') for (const [t, c] of users(k)) run(`DELETE FROM ${t} WHERE ${c}=?`, id); run(`DELETE FROM ${k} WHERE id=?`, id); return true })
 }
+
+// ---------- people ----------
+/** Names you give tasks to or get them from. They are your own notes: nobody gets an account or sees anything. Kept as one setting, plus every name used on a task. */
+const saved = (): string[] => { try { const l = JSON.parse(get("SELECT value v FROM setting WHERE key='people'")?.v ?? '[]'); return Array.isArray(l) ? l.filter(x => typeof x === 'string') : [] } catch { return [] } }
+const keep = (l: string[]) => run("INSERT INTO setting(key,value) VALUES ('people',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", JSON.stringify(l))
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+export const peopleNames = () => { const out: string[] = []; for (const n of [...saved(), ...all('SELECT assignee n FROM task WHERE assignee IS NOT NULL UNION SELECT created_by FROM task WHERE created_by IS NOT NULL').map(r => r.n as string)]) if (!out.some(x => same(x, n))) out.push(n); return out.sort((a, b) => a.localeCompare(b)) }
+const person = (n: unknown) => { const x = String(n ?? '').trim().replace(/^@/, '').slice(0, 80); if (!x) throw new Error('It needs a name'); if (same(x, 'me')) throw new Error('“Me” is always you'); return x }
+export function listPeople() {
+  const n = (col: string, name: string, open: boolean) => get(`SELECT COUNT(*) c FROM task WHERE ${col}=? COLLATE NOCASE AND deleted_at IS NULL${open ? ' AND completed_at IS NULL' : ''}`, name)!.c as number
+  return peopleNames().map(name => ({ name, doing: n('assignee', name, true), asked: n('created_by', name, true), tasks: get('SELECT COUNT(*) c FROM task WHERE assignee=? COLLATE NOCASE OR created_by=? COLLATE NOCASE', name, name)!.c as number }))
+}
+export function addPerson(name: string) { const n = person(name); if (peopleNames().some(x => same(x, n))) throw new Error(`${n} is already in the list`); keep([...saved(), n]); return listPeople() }
+/** Also joins two: rename one to the name of the other. */
+export function renamePerson(from: string, to: string) {
+  const n = person(to); return tx(() => { for (const c of ['assignee', 'created_by']) run(`UPDATE task SET ${c}=? WHERE ${c}=? COLLATE NOCASE`, n, from); keep([...saved().filter(x => !same(x, from) && !same(x, n)), n]); return listPeople() })
+}
+export function deletePerson(name: string) { if (listPeople().find(p => same(p.name, name))?.tasks) throw new Error('This name is still on tasks. Rename it, or change those tasks first.'); keep(saved().filter(x => !same(x, name))); return listPeople() }
+/** A tag that no work uses yet, so it can be picked later. */
+export function addTag(name: string) {
+  const n = String(name ?? '').trim().replace(/^#/, '').slice(0, 80); if (!n) throw new Error('It needs a name'); if (n.includes(',')) throw new Error('A tag cannot contain a comma')
+  if (get('SELECT 1 x FROM tag WHERE name=? COLLATE NOCASE', n)) throw new Error(`“${n}” already exists`); run('INSERT INTO tag(name) VALUES (?)', n); return true
+}
+/** Put away every project, category or tool that nothing uses. Returns what was put away, so it can be undone. */
+export function archiveUnused(k: Kind) {
+  kind(k); if (k === 'tag') throw new Error('Bad list'); const ids = listLibrary(k).filter(r => !r.is_archived && !r.used).map(r => r.id as number)
+  return tx(() => { for (const id of ids) run(`UPDATE ${k} SET is_archived=1 WHERE id=?`, id); return ids })
+}

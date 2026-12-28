@@ -1,3 +1,4 @@
+import { peopleNames } from './library'
 import { getDb, tx } from './db'
 import { all, get, lookupId, nowIso, Row, run, putTags } from './rows'
 import { continueEntry, isRealDate, startTimer, stopEntry, today } from './api'
@@ -28,9 +29,8 @@ export function listTasks(show: 'active' | 'done' | 'trash' = 'active') {
   const tags = new Map<number, string[]>(); for (const r of all('SELECT tt.task_id id, g.name FROM task_tag tt JOIN tag g ON g.id=tt.tag_id ORDER BY g.name')) tags.set(r.id, [...(tags.get(r.id) ?? []), r.name])
   const spent = new Map(all('SELECT task_id id, SUM(seconds) s FROM entry WHERE task_id IS NOT NULL AND deleted_at IS NULL GROUP BY task_id').map(r => [r.id, r.s as number]))
   const live = new Map(all(`SELECT e.task_id id, e.id entry, s.start_at FROM entry_span s JOIN entry e ON e.id=s.entry_id WHERE s.end_at IS NULL AND s.is_background=0 AND e.deleted_at IS NULL AND e.task_id IS NOT NULL`).map(r => [r.id, r]))
-  const names = (col: string) => all(`SELECT DISTINCT ${col} n FROM task WHERE ${col} IS NOT NULL`).map(r => r.n as string)
   return {
-    today: localDate(), statuses: statuses(), people: [...new Set([...names('assignee'), ...names('created_by')])].sort((a, b) => a.localeCompare(b)),
+    today: localDate(), statuses: statuses(), people: peopleNames(),
     tasks: tasks.map(t => { const l = live.get(t.id); return { ...t, tags: tags.get(t.id) ?? [], running_since: l?.start_at ?? null, running_entry: l?.entry ?? null, spent_sec: (spent.get(t.id) ?? 0) + (l ? secondsBetween(l.start_at, nowIso()) : 0) } as Row })
   }
 }

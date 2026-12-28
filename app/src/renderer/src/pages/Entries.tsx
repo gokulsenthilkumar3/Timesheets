@@ -10,7 +10,7 @@ const LIMIT = 1000
 export function Entries() {
   const [asked] = useState(() => { const x = JSON.parse(sessionStorage.getItem('entries') ?? 'null'); sessionStorage.removeItem('entries'); return x })
   const [when, setWhen] = useState<Range>(asked ? (asked.from ? { k: 'custom', from: asked.from, to: asked.to } : { k: 'all', from: '', to: '' }) : period('30'))
-  const [f, setF] = useState<{ q: string; project: string; category: string; source: string; tag: string; starred: boolean; trash: boolean }>({ q: '', project: '', category: '', source: '', tag: '', starred: false, trash: false, ...(asked && { project: asked.project ?? '', category: asked.category ?? '', source: asked.source ?? '', tag: asked.tag ?? '' }) })
+  const [f, setF] = useState<{ q: string; project: string; category: string; source: string; tag: string; starred: boolean; trash: boolean }>({ q: '', project: '', category: '', source: '', tag: '', starred: false, trash: false, ...(asked && { q: asked.q ?? '', project: asked.project ?? '', category: asked.category ?? '', source: asked.source ?? '', tag: asked.tag ?? '' }) })
   const { from, to } = when
   const [rows, reload] = useData<any[]>('listEntries', { ...f, from, to, limit: LIMIT })
   const [lists] = useData<any>('lists')

@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { durToInput, fmtDur, parseDurationSec } from '../../core/time'
 import { call, clock, fmtDate, useData } from './hooks'
-import { ColorInput, Combo, DateInput, Field, TagInput } from './pickers'
+import { ColorInput, Combo, DateInput, Field, LengthInput, Switch, TagInput } from './pickers'
 import { DirtyCtx, Icon, Modal, TimeInput, TOUCH, useToast } from './ui'
 
 export const PRIORITIES: [number, string, string][] = [[3, 'High', 'var(--bad)'], [2, 'Medium', 'var(--warn)'], [1, 'Low', 'var(--mute)'], [0, 'No priority', 'var(--mute)']]
@@ -21,10 +21,11 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
   const toast = useToast(); const first = useRef<HTMLInputElement>(null)
   const [f, setF] = useState({ title: t.title ?? '', notes: t.notes ?? '', status_id: t.status_id ?? statuses[0].id, priority: t.priority ?? 0, due_date: t.due_date ?? '', due_time: t.due_time ?? '', repeats: t.repeats ?? '',
     estimate: durToInput((t.estimate_min ?? 0) * 60), project: t.project ?? '', category: t.category ?? '', external_ref: t.external_ref ?? '', assignee: t.assignee ?? '', created_by: t.created_by ?? '', is_personal: !!t.is_personal, my_day: !!t.my_day, tags: (t.tags ?? []).join(', ') })
+  const who = [{ name: 'Me' }, ...people.map(name => ({ name }))], me = (v: string) => (/^me$/i.test(v.trim()) ? '' : v); const [files, setFiles] = useState<File[]>([]); const [note, setNote] = useState('')      // for a new task: kept here until it is saved
   const [subs, setSubs] = useState<Sub[]>(() => (t.subtasks ?? []).map((s: any) => ({ key: ++subKey, title: s.title, is_done: !!s.is_done }))); const [sub, setSub] = useState(''); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false)
-  const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v })); const input = (k: keyof typeof f) => ({ value: f[k] as string, onChange: (e: any) => set(k, e.target.value) })
+  const set = (k: keyof typeof f, v: any) => { setErr(''); setF(p => ({ ...p, [k]: v })) }; const input = (k: keyof typeof f) => ({ value: f[k] as string, onChange: (e: any) => set(k, e.target.value) })
   useEffect(() => { if (!TOUCH) first.current?.focus() }, [])
-  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([{ ...f, tags: f.tags.split(',').map((x: string) => x.trim()).filter(Boolean) }, subs, sub]); const base = useRef(snap); const [typing, setTyping] = useState(false); useEffect(() => { setDirty(typing || snap !== base.current) }, [snap, typing])
+  const setDirty = useContext(DirtyCtx); const snap = JSON.stringify([{ ...f, tags: f.tags.split(',').map((x: string) => x.trim()).filter(Boolean) }, subs, sub, note, files.length]); const base = useRef(snap); const [typing, setTyping] = useState(false); useEffect(() => { setDirty(typing || snap !== base.current) }, [snap, typing])
   const addSub = () => { if (sub.trim()) { setSubs(s => [...s, { key: ++subKey, title: sub.trim(), is_done: false }]); setSub('') } }
   async function save() {
     if (busy) return; setErr('')
@@ -33,8 +34,9 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
     const all = sub.trim() ? [...subs, { key: 0, title: sub.trim(), is_done: false }] : subs; const { estimate, tags, my_day, ...rest } = f
     setBusy(true)
     try {
-      await call('saveTask', { ...rest, id: t.id, estimate_min: Math.round(est / 60) || null, repeats: f.repeats || null, tags: tags.split(',').map((x: string) => x.trim()).filter(Boolean), subtasks: all.map(({ title, is_done }) => ({ title, is_done })), ...(my_day !== !!t.my_day ? { my_day } : {}) })
-      toast(t.id ? 'Task saved' : 'Task added', { kind: 'ok' }); onDone()
+      const made = await call('saveTask', { ...rest, assignee: me(f.assignee), created_by: me(f.created_by), id: t.id, estimate_min: Math.round(est / 60) || null, repeats: f.repeats || null, tags: tags.split(',').map((x: string) => x.trim()).filter(Boolean), subtasks: all.map(({ title, is_done }) => ({ title, is_done })), ...(my_day !== !!t.my_day ? { my_day } : {}) })
+      let lost = ''; if (!t.id) try { for (const x of files) { lost = x.name; await call('addTaskFile', made.id, x.name, await toBase64(x)) } lost = 'the comment'; if (note.trim()) await call('saveComment', made.id, note); lost = '' } catch (e) { toast(`The task is saved, but ${lost} could not be added: ${errText(e)}`, { kind: 'bad' }) }
+      if (!lost) toast(t.id ? 'Task saved' : 'Task added', { kind: 'ok' }); onDone()
     } catch (e) { setErr(errText(e)); setBusy(false) }
   }
   const del = () => call('deleteTask', t.id).then(() => { toast('Task deleted', { undo: () => call('restoreTask', t.id) }); onDone() }).catch(e => setErr(errText(e)))
@@ -47,12 +49,12 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
       <Field label="Due date"><DateInput future clear label="Due date" value={f.due_date} onChange={v => set('due_date', v)} /></Field>
       <label>Due time (alerts you)<TimeInput seconds={false} value={f.due_time} onChange={v => set('due_time', v)} disabled={!f.due_date} aria-label="Due time, 24-hour" /></label>
       <label>Repeats<select {...input('repeats')}><option value="">Never</option><option value="daily">Every day</option><option value="weekdays">Monday to Friday</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label>
-      <label>Estimate<input {...input('estimate')} placeholder="2h, 30m" /></label>
+      <Field label="Estimate"><LengthInput label="Estimate" value={f.estimate} onChange={v => set('estimate', v)} /></Field>
       <Field label="Project"><Combo dot label="Project" value={f.project} onChange={v => set('project', v)} options={lists.projects} placeholder="No project" /></Field>
       <Field label="Category"><Combo dot label="Category" value={f.category} onChange={v => set('category', v)} options={lists.categories} placeholder="No category" /></Field>
       <label>Ticket / ref<input {...input('external_ref')} placeholder="AB#1234" /></label>
-      <Field label="Who does it?"><Combo label="Who does it?" value={f.assignee} onChange={v => set('assignee', v)} options={people.map(name => ({ name }))} placeholder="Me" plain /></Field>
-      <Field label="Who asked for it?"><Combo label="Who asked for it?" value={f.created_by} onChange={v => set('created_by', v)} options={people.map(name => ({ name }))} placeholder="Me" plain /></Field>
+      <Field label="Who does it?"><Combo label="Who does it?" value={f.assignee} onChange={v => set('assignee', v)} options={who} placeholder="Me" /></Field>
+      <Field label="Who asked for it?"><Combo label="Who asked for it?" value={f.created_by} onChange={v => set('created_by', v)} options={who} placeholder="Me" /></Field>
       <Field label="Tags"><TagInput value={f.tags} onChange={v => set('tags', v)} options={lists.tags.map((x: any) => x.name)} /></Field>
       <label className="full">Notes<textarea rows={3} {...input('notes')} /></label>
     </div>
@@ -61,9 +63,9 @@ function Form({ t, lists, statuses, people, onDone, onLog }: { t: any; lists: an
         <input aria-label="Subtask" className={s.is_done ? 'struck' : ''} value={s.title} onChange={e => setSubs(x => x.map(y => (y.key === s.key ? { ...y, title: e.target.value } : y)))} />
         <button type="button" className="iconbtn danger" aria-label={`Remove ${s.title}`} onClick={() => setSubs(x => x.filter(y => y.key !== s.key))}><Icon name="x" size={14} /></button></div>)}
       <div className="subrow add"><Icon name="plus" /><input aria-label="Add a subtask" placeholder="Add a subtask and press Enter" value={sub} onChange={e => setSub(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.ctrlKey && sub.trim()) { e.preventDefault(); addSub() } }} /></div></fieldset>
-    {t.id ? <TaskExtras id={t.id} onTyping={setTyping} /> : <p className="mute small">Files and comments can be added once the task is saved.</p>}
-    <div className="row"><label className="inline"><input type="checkbox" checked={f.my_day} onChange={e => set('my_day', e.target.checked)} /><Icon name="sun" size={14} /> My day</label>
-      <label className="inline" title="Not part of your work: no timer, never in your hours or reports"><input type="checkbox" checked={f.is_personal} onChange={e => set('is_personal', e.target.checked)} /><Icon name="lock" size={14} /> Personal (stays out of work hours)</label></div>
+    {t.id ? <TaskExtras id={t.id} onTyping={setTyping} /> : <NewExtras files={files} setFiles={setFiles} note={note} setNote={setNote} />}
+    <div className="opts2"><div><Icon name="sun" size={17} /><span><b>My day</b><small>Shows it on Today from now on, whatever its due date. It starts no timer.</small></span><Switch label="My day" on={f.my_day} onChange={v => set('my_day', v)} /></div>
+      <div><Icon name="lock" size={17} /><span><b>Personal</b><small>Not work: no timer, and never in your hours or reports.</small></span><Switch label="Personal" on={f.is_personal} onChange={v => set('is_personal', v)} /></div></div>
     {t.id && !f.is_personal && <p className="mute small">{spent ? <><b>{fmtDur(spent)}</b> logged{t.estimate_min ? ` of ${fmtDur(t.estimate_min * 60)} estimated` : ''}: {t.time.slice(0, 5).map((x: any) => `${fmtDate(x.local_date)} ${fmtDur(x.seconds)}`).join(' · ')}{t.time.length > 5 && ' …'}</> : 'No time logged on this task yet.'}</p>}
     {err && <div role="alert" className="ferr">{err}</div>}
     <div className="row" style={{ marginTop: 12 }}><button className="btn pri" disabled={busy}>{t.id ? 'Save' : 'Add task'}</button>
@@ -76,6 +78,16 @@ const kb = (n: number) => (n < 1000 ? `${n} B` : n < 1e6 ? `${Math.round(n / 100
 const when = (iso: string) => { const d = new Date(iso); return `${d.toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' })} ${clock(iso)}` }
 const toBase64 = (f: Blob) => new Promise<string>((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] ?? ''); r.onerror = () => no(new Error('The file could not be read')); r.readAsDataURL(f) })
 
+/** The same for a task that is not saved yet: files and one comment wait here and are stored right after it. */
+function NewExtras({ files, setFiles, note, setNote }: { files: File[]; setFiles: (f: File[]) => void; note: string; setNote: (v: string) => void }) {
+  const toast = useToast(); const pick = useRef<HTMLInputElement>(null); const [over, setOver] = useState(false)
+  const add = (l: File[]) => { const big = l.find(f => f.size > 5e6); if (big) toast(`${big.name} is larger than 5 MB`, { kind: 'bad' }); setFiles([...files, ...l.filter(f => f.size <= 5e6)]) }
+  return <><fieldset className={'subs' + (over ? ' over' : '')} onDragOver={e => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true) } }} onDragLeave={() => setOver(false)} onDrop={e => { e.preventDefault(); setOver(false); add([...e.dataTransfer.files]) }}><legend>Files{files.length > 0 && ` (${files.length})`}</legend>
+    {files.map((f, i) => <div className="frow" key={i}><Icon name="file" size={14} /><span>{f.name}</span><span className="mute small">{kb(f.size)}</span><button type="button" className="iconbtn danger" aria-label={`Remove file ${f.name}`} onClick={() => setFiles(files.filter((_, k) => k !== i))}><Icon name="x" size={14} /></button></div>)}
+    <input ref={pick} type="file" multiple hidden aria-label="Choose files" onChange={e => { const l = [...(e.target.files ?? [])]; e.target.value = ''; add(l) }} />
+    <div className="row"><button type="button" className="btn" onClick={() => pick.current?.click()}><Icon name="plus" /> Add files</button><span className="mute small">or drop them here, up to 5 MB each</span></div></fieldset>
+    <fieldset className="subs"><legend>Comment</legend><textarea className="wide" aria-label="Write a comment" rows={2} placeholder="Write a comment" value={note} onChange={e => setNote(e.target.value)} /></fieldset></>
+}
 /** Comments and files of a saved task. They are stored at once, not with the Save button. */
 export function TaskExtras({ id, onTyping }: { id: number; onTyping: (typing: boolean) => void }) {
   const [x, reload] = useData<{ comments: any[]; files: any[] }>('listTaskExtras', id); const toast = useToast(); const [msg, setMsg] = useState(''); const [edit, setEdit] = useState<{ id: number; body: string } | null>(null); const [busy, setBusy] = useState(false); const [over, setOver] = useState(false); const pick = useRef<HTMLInputElement>(null)

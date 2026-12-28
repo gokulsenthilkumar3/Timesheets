@@ -11,12 +11,13 @@ app.whenReady().then(async () => {
   const pngs = []; for (const n of SIZES) pngs.push(await draw(n))
   fs.mkdirSync('resources', { recursive: true })
   fs.writeFileSync('resources/icon.png', pngs[SIZES.indexOf(256)])
-  for (const [f, n] of [['icon.png', 192], ['icon-512.png', 512]]) fs.writeFileSync('src/web/public/' + f, await draw(n))
+  for (const [f, n] of [['logo-192.png', 192], ['logo-512.png', 512], ['icon.png', 192]]) fs.writeFileSync('src/web/public/' + f, await draw(n))      // icon.png: old bookmarks
+  fs.writeFileSync('src/web/public/logo.svg', svg)
   // ICO container with PNG-compressed images
   const head = Buffer.alloc(6); head.writeUInt16LE(1, 2); head.writeUInt16LE(SIZES.length, 4)
   let off = 6 + 16 * SIZES.length; const dir = [], data = []
   SIZES.forEach((s, i) => { const e = Buffer.alloc(16); e[0] = s === 256 ? 0 : s; e[1] = s === 256 ? 0 : s; e.writeUInt16LE(1, 4); e.writeUInt16LE(32, 6)
     e.writeUInt32LE(pngs[i].length, 8); e.writeUInt32LE(off, 12); off += pngs[i].length; dir.push(e); data.push(pngs[i]) })
-  fs.writeFileSync('build/icon.ico', Buffer.concat([head, ...dir, ...data]))
+  for (const f of ['build/icon.ico', 'src/web/public/favicon.ico']) fs.writeFileSync(f, Buffer.concat([head, ...dir, ...data]))
   console.log('ICON OK'); app.quit()
 }).catch(e => { console.error(e); app.exit(1) })

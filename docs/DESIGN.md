@@ -332,3 +332,14 @@ Chosen by the user from three drawn directions (`ui-options.html`): panels as th
 | Icons, logo | Lucide outline icons at one weight; the logo is a T made of calendar blocks (`icons.tsx`, files from `build/make-icon.cjs`) | |
 
 Take care: `.now` is the running-timer row and `.dot` the running dot; use other names, or set `display`, for other things.
+
+## 27. 0.8.0: changes after first use
+
+- **Menu:** the pages of every place are always listed. A place can be folded with its arrow; the device remembers it (`ts.menu`). Settings stays in view on short screens. On a narrow window and on a phone the pages stay tabs above the page.
+- **Tasks:** the views are Agenda, My day, All tasks and Personal. "Assigned to me", "Created by me" and "Shared with me" are gone: they only make sense when several people share tasks. All tasks stays, because it is the only view that shows tasks given to somebody else and the board by status.
+- **Search (Ctrl+K)** replaces the command palette: tasks, logged work, projects, pages and actions in one box.
+- **Estimate:** usual lengths, hour and minute counters, arrow keys (15 minutes) or typing. A plain number is minutes.
+- **People:** names for "Who does it?" and "Who asked for it?". Kept in the setting `people` plus the names on tasks, so there is no schema change and they sync. They are not accounts.
+- **Tags** can be made on the Tags page. Projects, categories and tools nobody uses can be archived in one go, with undo.
+- **New task:** files and a first comment can be added before saving; they are stored right after the task. My day and Personal explain themselves.
+- **Icon:** browsers keep an icon by its address, so a new logo needs new file names (`logo.svg`, `logo-192.png`, `favicon.ico`), not only new content.

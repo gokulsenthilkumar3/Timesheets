@@ -10,23 +10,20 @@ import { errText, PRIORITIES, Status, StatusEditor, TaskForm } from '../TaskForm
 
 export type T = any
 export interface Board { today: string; statuses: Status[]; people: string[]; tasks: T[] }
-type View = 'agenda' | 'myday' | 'assigned' | 'created' | 'shared' | 'personal' | 'all'
+type View = 'agenda' | 'myday' | 'all' | 'personal'
 type Group = 'status' | 'due' | 'priority' | 'project' | 'category' | 'tag' | 'assignee' | 'from'
 const VIEWS: { k: View; label: string; hint: string; has: (t: T) => boolean; start: object }[] = [
   { k: 'agenda', label: 'Agenda', hint: 'Everything you have to do, by due date', has: t => !t.assignee, start: {} },
   { k: 'myday', label: 'My day', hint: 'What you picked for today. Unfinished tasks stay until you remove them', has: t => !!t.my_day, start: { my_day: true } },
-  { k: 'assigned', label: 'Assigned to me', hint: 'Work you have to do, whoever asked for it', has: t => !t.assignee && !t.is_personal, start: {} },
-  { k: 'created', label: 'Created by me', hint: 'Work you asked for, whoever does it', has: t => !t.created_by && !t.is_personal, start: {} },
-  { k: 'shared', label: 'Shared with me', hint: 'Work somebody else asked for', has: t => !!t.created_by, start: {} },
-  { k: 'personal', label: 'Personal', hint: 'Never part of your work hours or reports', has: t => !!t.is_personal, start: { is_personal: true } },
-  { k: 'all', label: 'All tasks', hint: 'Work and personal together', has: () => true, start: {} }
+  { k: 'all', label: 'All tasks', hint: 'Everything in one place, also what others do for you. Group it as you like under View', has: () => true, start: {} },
+  { k: 'personal', label: 'Personal', hint: 'Never part of your work hours or reports', has: t => !!t.is_personal, start: { is_personal: true } }
 ]
 const GROUPS: [Group, string][] = [['status', 'Status'], ['due', 'Due date'], ['priority', 'Priority'], ['project', 'Project'], ['category', 'Category'], ['tag', 'Tags'], ['assignee', 'Who does it'], ['from', 'Who asked']]
 const SORTS = { manual: 'My order', due: 'Due date', priority: 'Priority', created: 'Newest', updated: 'Last changed' } as const
 interface Col { key: string; label: string; color?: string | null; tasks: T[]; patch: ((t: T, from?: string) => object) | null; start: object }
 
 const KEY = 'ts.tasks'; const DEF = { view: 'agenda' as View, mode: 'board' as 'board' | 'list' | 'calendar', group: 'status' as Group, sort: 'manual' as keyof typeof SORTS }
-const load = (): typeof DEF => { try { const s = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; return VIEWS.some(v => v.k === s.view) && GROUPS.some(g => g[0] === s.group) && s.sort in SORTS ? s : DEF } catch { return DEF } }
+const load = (): typeof DEF => { try { const s = { ...DEF, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; if (['assigned', 'created', 'shared'].includes(s.view)) s.view = 'all'; return VIEWS.some(v => v.k === s.view) && GROUPS.some(g => g[0] === s.group) && s.sort in SORTS ? s : DEF } catch { return DEF } }
 
 function columns(ts: T[], g: Group, b: Board): Col[] {
   const by = (key: string, label: string, has: (t: T) => boolean, patch: Col['patch'], start: object, color?: string | null): Col => ({ key, label, color, tasks: ts.filter(has), patch, start })
@@ -101,6 +98,7 @@ export function Tasks() {
   const [q, setQ] = useState(''); const [proj, setProj] = useState(''); const [tag, setTag] = useState(''); const [prio, setPrio] = useState('')
   const [open, setOpen] = useState<{ id?: number; initial?: object } | null>(null); const [log, setLog] = useState<T>(null); const [cols, setCols] = useState(false); const [imp, setImp] = useState(false)
   const [picked, setPicked] = useState<Set<number> | null>(null)      // null = not selecting
+  useEffect(() => { const h = () => { const id = Number(sessionStorage.getItem('open-task')); sessionStorage.removeItem('open-task'); if (id) setOpen({ id }) }; h(); window.addEventListener('ts-open-task', h); return () => window.removeEventListener('ts-open-task', h) }, [])      // chosen in the search
   const drag = useRef<{ t: T; from: string } | null>(null); const [over, setOver] = useState<{ col: string; id: number | null } | null>(null)
   const running = b?.tasks.some(t => t.running_since)
   useEffect(() => { if (!running) return; const i = setInterval(reload, 60_000); return () => clearInterval(i) }, [running, reload])

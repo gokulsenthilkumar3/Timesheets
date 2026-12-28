@@ -2,7 +2,7 @@ import { Icon, Modal } from './ui'
 import { WEB } from './hooks'
 
 const KEYS: [string[], string][] = [
-  [['Ctrl', 'K'], 'Command palette: every action and page'], [['N'], 'Go to the bar at the top: start something, or log it'], [['T'], 'New task'], [['/'], 'Search entries'], [['?'], 'This help'],
+  [['Ctrl', 'K'], 'Search: tasks, logged work, projects, every page and action'], [['N'], 'Go to the bar at the top: start something, or log it'], [['T'], 'New task'], [['/'], 'Search entries'], [['?'], 'This help'],
   [['Enter'], 'Start the timer; with a time filled in, log it'], [['Shift', 'Enter'], 'In the full form: start a timer instead of logging'], [['Ctrl', 'M'], 'Dictate with your voice (in a title or details field)'], [['Esc'], 'Close a dialog / cancel a recording'],
   [['Ctrl', 'Alt', 'L'], 'Quick add from anywhere (changeable in Settings)'], [['Ctrl', 'Alt', 'T'], 'Start / stop the timer from anywhere (continues your last task)'],
   [['Ctrl', 'Alt', 'S'], 'Switch task from anywhere: type to search, Enter to switch, Ctrl + 1 to 9 to pick'],
@@ -23,7 +23,8 @@ export function Help({ onClose }: { onClose: () => void }) {
       <li><b>Several tasks:</b> one timer runs at a time; click the bar at the top and pick another{WEB ? '' : ', or use the tray or the shortcut'}. Pin the ones you return to often.</li>
       <li><b>Tasks</b> are what you plan; entries are time you worked. Press ▶ on a task and the time lands in your timesheet with its project and tags. <b>Personal</b> tasks never count as work.</li>
       {!WEB && <li><b>Website:</b> Settings → Website connects this app to your account, so both show the same. It keeps working without a connection and catches up later.</li>}
-      <li><b>Assigned to me / Created by me / Shared with me</b> follow the names in “Who does it?” and “Who asked for it?”. The names are your own notes: nobody else sees your tasks.</li>
+      <li><b>People</b> (Projects & tags → People) are the names for “Who does it?” and “Who asked for it?”. They are your own notes: nobody else sees your tasks. Leave a field empty when it is you.</li>
+      <li><b>Tags:</b> type <code>#name</code> in “Add a task”, type a new word in any Tags field, or add them under Projects & tags → Tags.</li>
       <li><b>Shared time:</b> when two tasks overlap, the time is split between them so your total stays right. Change the split in Timesheet → Day.</li>
       <li><b>Background:</b> tick it for a build, a long test run or an AI agent. It runs beside your timer and adds no hours.</li>
       <li><b>Calendar</b> (Today, Day and Week → Calendar): drag over free time to log it, drag a block to move it, drag its edge to stretch it. On a phone, hold a block for a moment first.</li>
