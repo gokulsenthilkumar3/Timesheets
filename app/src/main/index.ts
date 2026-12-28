@@ -163,7 +163,9 @@ function registerIpc() {
   }))
   ipcMain.handle('export:pdf', guard(async (e, name: string) => {
     const r = await dialog.showSaveDialog({ defaultPath: String(name ?? 'report.pdf'), filters: [{ name: 'PDF', extensions: ['pdf'] }] }); if (r.canceled || !r.filePath || lock.isLocked()) return null
-    writeFileSync(r.filePath, await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true })); return r.filePath
+    const w = BrowserWindow.fromWebContents(e.sender), was = w?.getBackgroundColor(); w?.setBackgroundColor('#ffffff')      // the window's own colour would fill the page margins
+    try { writeFileSync(r.filePath, await e.sender.printToPDF({ printBackground: true, preferCSSPageSize: true })) } finally { if (was) w?.setBackgroundColor(was) }
+    return r.filePath
   }))
   ipcMain.handle('import:csv', guard(async () => {
     const r = await dialog.showOpenDialog({ filters: [{ name: 'CSV', extensions: ['csv'] }], properties: ['openFile'] })
