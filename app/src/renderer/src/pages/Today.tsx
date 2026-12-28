@@ -6,6 +6,7 @@ import { EntryRow } from '../EntryRow'
 import { TodayTasks } from './Tasks'
 import { addDays } from '../../../core/tasks'
 import { call, reportError, useData, hm, hms, clock, cmd, fmtDate, ymd, openDay } from '../hooks'
+import { weekStart } from '../../../core/time'
 import { Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
 /** Only a warning: more work is waiting than fits. Hidden for the day once dismissed. */
@@ -28,6 +29,33 @@ function DayStats({ t, gaps, onLog }: { t: any; gaps: number; onLog: () => void 
     <div className={'stat' + (inn && gap >= 10 ? ' amber' : '')}><span>Not logged</span><b>{inn ? hms(gap) : '–'}</b>{inn && gap >= 10 ? <button className="btn" onClick={onLog}>Log it</button> : <small>{inn ? 'All accounted for' : 'Starts when you check in'}</small>}{inn && gap >= 10 && gaps > 1 && <small> {gaps} gaps</small>}</div>
     <div className="stat"><span>To do today</span><b>{mine.length}</b><small className={late ? 'late' : ''}>{late ? `${late} late` : 'None late'}</small></div>
   </section>
+}
+
+/** The first four things to do in a new account. Each ticks itself; the card goes away when all are done, or on request. */
+function FirstSteps({ t, onCheckIn }: { t: any; onCheckIn: () => void }) {
+  const [s] = useData<any>('getSettings'), [l] = useData<any>('lists'), [b] = useData<any>('listTasks'), [e] = useData<any[]>('listEntries', { limit: 1 })
+  const ready = s && l && b && e, logged = !!e?.length || !!t.running
+  const steps = ready ? [
+    { on: !!t.day?.checkin_at || logged, icon: 'login', title: 'Check in', text: 'Tells the app when your day began.', go: 'Check in', run: onCheckIn },
+    { on: logged, icon: 'play', title: 'Start a timer', text: 'Type what you are doing and press Enter.', go: 'Start', run: () => cmd('log') },
+    { on: l.projects.length > 0, icon: 'folder', title: 'Add a project', text: 'So you can see where the time goes.', go: 'Add', run: () => cmd('goto', 'projects') },
+    { on: b.tasks.length > 0, icon: 'tasks', title: 'Add a task', text: 'Give it a day and an estimate if you like.', go: 'Add', run: () => cmd('newtask') }] : []
+  const n = steps.filter(x => x.on).length, all = ready && n === steps.length, off = !ready || s.first_steps === 'off'
+  useEffect(() => { if (all && !off) call('setSetting', 'first_steps', 'off').catch(reportError) }, [all, off])
+  if (off || all) return null
+  return <section className="block steps" aria-label="First steps"><div className="bhead"><h2>First steps</h2><span className="mute small">{n} of {steps.length} done</span><button className="link right" onClick={() => call('setSetting', 'first_steps', 'off').catch(reportError)}>Hide</button></div>
+    <ol>{steps.map((x, i) => <li key={x.title} className={x.on ? 'fin' : i === steps.findIndex(y => !y.on) ? 'nxt' : ''}><span className="sic"><Icon name={x.on ? 'check' : x.icon} size={18} /></span><span className="grow"><b>{x.title}</b><small>{x.text}</small></span>{x.on ? <span className="sr">Done</span> : <button className="btn" aria-label={x.title} onClick={x.run}>{x.go}</button>}</li>)}</ol></section>
+}
+
+/** The week in one line: a bar per day, cut into its projects, against the target. */
+function WeekStrip() {
+  const now = ymd(), [g] = useData<any>('weekGrid', weekStart(now)); if (!g) return null
+  const goal = g.targetMin * g.workdays.filter(Boolean).length, max = Math.max(g.targetMin, ...g.dayTotals)
+  return <section className="block strip" aria-label="This week"><button className="wsum" title="Open the week" onClick={() => cmd('goto', 'week')}><span>This week</span><b>{hm(g.grandTotal)}</b><small>of {hm(goal)}</small></button>
+    <div className="wdays">{g.dates.map((d: string, i: number) => { const m = g.dayTotals[i], hit = g.workdays[i] && m >= g.targetMin
+      return <button key={d} className={'wd' + (d === now ? ' cur' : '') + (g.workdays[i] ? '' : ' free')} title={`${fmtDate(d)}: ${hm(m)}. Open this day`} onClick={() => openDay(d)}><span>{fmtDate(d).split(/[ ,]/)[0]} <b>{+d.slice(8)}</b></span>
+        <span className="wbar">{g.rows.filter((r: any) => r.cells[i] > 0).map((r: any) => <i key={r.project} style={{ width: (r.cells[i] / max) * 100 + '%', background: r.color || 'var(--ctl)' }} />)}{g.workdays[i] && max > g.targetMin && <u style={{ left: (g.targetMin / max) * 100 + '%' }} />}</span>
+        <small className={hit ? 'hit' : ''}>{m ? hm(m) : d > now ? '\u00a0' : g.workdays[i] ? '0h' : 'Free'}{hit && <Icon name="check" size={12} />}</small></button> })}</div></section>
 }
 
 export function Today() {
@@ -66,6 +94,9 @@ export function Today() {
 
     <LoadBanner date={ymd()} />
     <DayStats t={t} gaps={log.items.filter((i: any) => i.kind === 'gap' && i.seconds >= 600).length} onLog={() => { const g = log.items.filter((i: any) => i.kind === 'gap').sort((a: any, b: any) => b.seconds - a.seconds)[0]; setAdding(g ? { date: ymd(), start: fmtLocal(g.start), end: fmtLocal(g.end) } : { date: ymd() }) }} />
+
+    <WeekStrip />
+    <FirstSteps t={t} onCheckIn={() => act('checkIn', 'Checked in', plan || undefined)} />
 
     <div className="split">
       <div>

@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Columns } from '../charts'
-import { call, clock, fmtDate, hm, hrs, useData } from '../hooks'
+import { call, cmd, clock, fmtDate, hm, hrs, useData } from '../hooks'
 import { niceDate, period, Range, RangeInput } from '../pickers'
 import { Dot, Empty, Icon, useToast } from '../ui'
 
@@ -28,7 +28,7 @@ export function Reports() {
 }
 
 function Paper({ d, title, name, order }: { d: any; title: string; name: string; order: Part[] }) {
-  const h = (m: number) => hrs(m), max = Math.max(1, ...d.projects.map((p: any) => p.minutes)); if (d.totalMin < 1 && !d.tasks.length) return <div className="block"><Empty icon="file" title="Nothing logged in this period" hint="Choose another period or project." /></div>
+  const h = (m: number) => hrs(m), max = Math.max(1, ...d.projects.map((p: any) => p.minutes)); if (d.totalMin < 1 && !d.tasks.length) return <div className="block"><Empty icon="file" title="Nothing logged in this period" ghost hint="Choose another period or project on this page, or log some work. The report writes itself from your log."><button className="btn pri" onClick={() => cmd('log')}><Icon name="play" /> Log some work</button></Empty></div>
   const wins = [...d.achievements, ...d.outcomes]; const dates = [...new Set<string>(d.entries.map((e: any) => e.date))]
   const S: Record<Part, React.ReactNode> = {
     weeks: d.weeks.length > 1 && <section key="w"><h2>Hours per week</h2><Columns print height={170} data={d.weeks.map((w: any) => ({ key: w.start, label: new Date(w.start + 'T12:00').toLocaleDateString([], { day: 'numeric', month: 'short' }), title: `Week of ${fmtDate(w.start)}`, parts: [{ name: 'Logged', color: '#2450c8', minutes: w.minutes }] }))} /></section>,

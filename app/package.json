@@ -1,6 +1,6 @@
 {
   "name": "timesheets",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "private": true,
   "description": "Private timesheet with tasks, check-in/out and reminders",
   "main": "out/main/index.js",
