@@ -9,7 +9,7 @@ export interface Initial { id?: number; title?: string; minutes?: number; second
   category?: string | null; source?: string | null; external_ref?: string | null; is_achievement?: number | boolean; is_background?: number | boolean; local_date?: string
   task_id?: number | null; tags?: string | null; start_at?: string | null; end_at?: string | null }
 
-const LAST = 'ts.last'
+export const LAST = 'ts.last'
 const PRESETS = ['15m', '30m', '45m', '1h', '1h30m', '2h']
 
 /** One start→end session in the form. start/end are 24-hour "HH:MM:SS" text; running = a live timer session (no end yet). */
@@ -22,12 +22,9 @@ const wrap = (a: number, b: number) => (b > a ? b - a : b + 86400 - a)     // an
 const rowSecs = (r: Row): number | null => { const a = sec(r.start), b = sec(r.end); return a != null && b != null && a !== b ? wrap(a, b) : null }
 const nextDay = (d: string) => { const x = new Date(d + 'T00:00'); x.setDate(x.getDate() + 1); return ymd(x) }
 
-/**
- * compact = the slim quick-log bar (title, duration, project + Log / Start timer, details collapsed).
- * not compact = every field visible (edit dialog, quick-add window).
- */
-export function EntryForm({ initial, onDone, compact = false, allowTimer = true, focusSignal, autoFocus = true }:
-  { initial?: Initial; onDone?: () => void; compact?: boolean; allowTimer?: boolean; focusSignal?: number; autoFocus?: boolean }) {
+/** Every field of an entry (edit and add dialogs, quick-add window). The one-line version is TimerBar. */
+export function EntryForm({ initial, onDone, allowTimer = true, focusSignal, autoFocus = true }:
+  { initial?: Initial; onDone?: () => void; allowTimer?: boolean; focusSignal?: number; autoFocus?: boolean }) {
   const toast = useToast()
   const [lists] = useData<any>('lists')
   const last = JSON.parse(localStorage.getItem(LAST) ?? '{}')
@@ -47,13 +44,12 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
       start: fmtClockSec(secOfDayLocal(x.start_at)), end: x.end_at ? fmtClockSec(secOfDayLocal(x.end_at)) : '', running: !x.end_at }))) } }).catch(() => {})
     return () => { on = false }
   }, [initial?.id])
-  const [err, setErr] = useState(''); const [bad, setBad] = useState<'title' | 'dur' | null>(null); const [open, setOpen] = useState(!compact)
+  const [err, setErr] = useState(''); const [bad, setBad] = useState<'title' | 'dur' | null>(null); const [open, setOpen] = useState(!!(initial?.details || initial?.impact || initial?.external_ref || initial?.tags || initial?.source))
   const titleRef = useRef<HTMLInputElement>(null); const durRef = useRef<HTMLInputElement>(null)
   /** Show an error, mark the offending field (aria-invalid + aria-describedby) and move focus to it. */
   const fail = (m: string, field: 'title' | 'dur' | null = null) => { setErr(m); setBad(field); (field === 'dur' ? durRef : titleRef).current?.focus() }
   const a11y = (field: 'title' | 'dur') => ({ 'aria-invalid': bad === field || undefined, 'aria-describedby': bad === field ? 'entry-err' : undefined } as const)
   useEffect(() => { if (autoFocus && !TOUCH) titleRef.current?.focus() }, [focusSignal, autoFocus])
-  useEffect(() => { if (!compact) return; const h = () => titleRef.current?.focus(); window.addEventListener('ts-focus-quicklog', h); return () => window.removeEventListener('ts-focus-quicklog', h) }, [compact])
   const set = (k: keyof typeof f, v: any) => setF(p => ({ ...p, [k]: v }))
 
   // Voice: the title mic fills title (+ duration, project and details when they are spoken); the details mic just appends.
@@ -76,25 +72,13 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
   const totalSecs = sessions.reduce((t, r) => t + (rowSecs(r) ?? 0), 0)
   const allComplete = sessions.filter(r => r.start || r.end).every(r => r.running || rowSecs(r) != null)
   const upd = (key: string, p: Partial<Row>) => setSessions(prev => prev.map(r => (r.key === key ? { ...r, ...p } : r)))
-  const patch0 = (p: Partial<Row>) => setSessions(prev => [{ ...(prev[0] ?? newRow(f.date)), ...p }, ...prev.slice(1)])
   const addRow = () => setSessions(prev => { const last = prev[prev.length - 1]; return [...prev, newRow(last?.date ?? f.date, last?.end && !last.running ? last.end : '')] })
-
-  // quick bar: any two of Start / End / Duration give the third
-  const s0 = sessions[0]
-  const onStart = (v: string) => {
-    patch0({ start: v }); const a = sec(v), b = sec(s0?.end ?? ''), d = parseDurationSec(f.dur)
-    if (a != null && b != null && a !== b) set('dur', durToInput(wrap(a, b)))
-    else if (a != null && !b && d > 0 && d < 86400) patch0({ start: v, end: fmtClockSec((a + d) % 86400) })
-  }
-  const onEnd = (v: string) => { patch0({ end: v }); const a = sec(s0?.start ?? ''), b = sec(v); if (a != null && b != null && a !== b) set('dur', durToInput(wrap(a, b))) }
-  const onDur = (v: string) => { set('dur', v); const d = parseDurationSec(v), a = sec(s0?.start ?? ''); if (a != null && d > 0 && d < 86400) patch0({ end: fmtClockSec((a + d) % 86400) }) }
-  const preset = (p: string) => onDur(p)
 
   /** Turn the session rows into what the backend stores; null (and an error shown) if something is wrong. */
   function buildSessions(): { start_at: string; end_at: string | null }[] | null {
     const out: { start_at: string; end_at: string | null }[] = []
     for (const r of sessions.filter(x => x.start || x.end)) {
-      const date = compact ? f.date : r.date, a = sec(r.start), b = sec(r.end)
+      const date = r.date, a = sec(r.start), b = sec(r.end)
       if (a == null) { fail('A session needs a start time in 24-hour format, e.g. 14:00 or 14:00:30.'); return null }
       if (r.running) { out.push({ start_at: atLocal(date, a).toISOString(), end_at: null }); continue }
       if (b == null) { fail('A session needs an end time (or enter a duration after the start).'); return null }
@@ -144,62 +128,46 @@ export function EntryForm({ initial, onDone, compact = false, allowTimer = true,
 
   const opt = (id: string, xs?: any[]) => <datalist id={id}>{xs?.map(x => <option key={x.id} value={x.name} />)}</datalist>
   const details = <>
-    <label>Category<input list="dl-c" value={f.category} onChange={e => set('category', e.target.value)} /></label>
+    <label className="full">Outcome: what changed because of it?<input value={f.impact} onChange={e => set('impact', e.target.value)} placeholder="Optional, but it writes your next review for you" /></label>
     <label>Tracked in<input list="dl-s" value={f.source} onChange={e => set('source', e.target.value)} placeholder="Azure DevOps, Teams…" /></label>
-    <label className="full">Impact / outcome (what changed because of it?)<input value={f.impact} onChange={e => set('impact', e.target.value)} placeholder="Optional, but this is what makes reviews easy" /></label>
-    {(compact || !timed) && <label>Date<input type="date" value={f.date} onChange={e => set('date', e.target.value)} /></label>}
-    <label>Ticket / ref<input value={f.ref} onChange={e => set('ref', e.target.value)} placeholder="AB#1234" /></label>
-    <label>Tags (comma separated)<input value={f.tags} onChange={e => set('tags', e.target.value)} /></label>
-    <div className="micwrap full"><label>Details<textarea rows={3} value={f.details} onChange={e => set('details', e.target.value)} /></label><MicButton d={dDet} label="Dictate details" /></div>
+    <label>Ticket or reference<input value={f.ref} onChange={e => set('ref', e.target.value)} placeholder="AB#1234" /></label>
+    <label>Tags, separated by commas<input value={f.tags} onChange={e => set('tags', e.target.value)} /></label>
+    <div className="micwrap full"><label>Notes<textarea rows={3} value={f.details} onChange={e => set('details', e.target.value)} /></label><MicButton d={dDet} label="Dictate notes" /></div>
   </>
 
   return (
     <div onKeyDown={onKey}>
       {opt('dl-p', lists?.projects)}{opt('dl-c', lists?.categories)}{opt('dl-s', lists?.sources)}
-      {compact ? (
-        <div className="qlog">
-          <div className="micwrap"><label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label><MicButton d={dTitle} /></div>
-          <label>Duration<input ref={durRef} {...a11y('dur')} value={f.dur} onChange={e => onDur(e.target.value)} placeholder="30m · 1h 5m 30s" /></label>
-          <label>Start<TimeInput value={s0?.start ?? ''} onChange={onStart} aria-label="Start time, 24-hour" /></label>
-          <label>End<TimeInput value={s0?.end ?? ''} onChange={onEnd} aria-label="End time, 24-hour" /></label>
-          <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
-          <div className="row" style={{ flexWrap: 'nowrap' }}>
-            <button className="btn pri" onClick={save}><Icon name="plus" /> Log</button>
-            {allowTimer && !edit && <button className="btn" onClick={startTimer} title="Start timer (Shift+Enter)"><Icon name="play" /> Timer</button>}</div>
+      <div className="grid">
+        <div className="micwrap full"><label>What did you do?<input ref={titleRef} className="big" {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="A short title" /></label><MicButton d={dTitle} /></div>
+        <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
+        <label>Category<input list="dl-c" value={f.category} onChange={e => set('category', e.target.value)} /></label>
+        {!timed && <><label>Date<input type="date" value={f.date} onChange={e => set('date', e.target.value)} /></label>
+          <label>Duration<input ref={durRef} {...a11y('dur')} value={f.dur} onChange={e => set('dur', e.target.value)} placeholder="30m, 1h 5m, 1:01:01" /></label>
+          <div className="chips full" role="group" aria-label="Quick durations">{PRESETS.map(p => <button type="button" key={p} className="chip" onClick={() => set('dur', p)}>{p}</button>)}</div></>}
+        <div className="full sess">
+          <div className="row"><b>Start and end times</b>{!sessions.length && <span className="mute small">Optional. Use them instead of a duration.</span>}
+            {timed && <b className="right" aria-live="polite">{allComplete ? fmtDur(totalSecs) : '…'}</b>}</div>
+          {(initial?.series_days ?? 1) > 1 && <div className="mute small">This work continues over {initial!.series_days} days; all of its times are listed.</div>}
+          {sessions.map(r => { const n = rowSecs(r); return <div className="srow" key={r.key}>
+            <input type="date" aria-label="Session date" value={r.date} onChange={e => upd(r.key, { date: e.target.value })} />
+            <TimeInput value={r.start} onChange={v => upd(r.key, { start: v })} aria-label="Session start, 24-hour" />
+            <span aria-hidden="true" className="mute">→</span>
+            <TimeInput value={r.end} onChange={v => upd(r.key, { end: v })} disabled={r.running} placeholder={r.running ? 'running' : undefined} aria-label="Session end, 24-hour" />
+            <span className="mute srdur">{r.running ? 'running' : n != null ? fmtDur(n) + ((sec(r.end) ?? 0) < (sec(r.start) ?? 0) ? ' (+1 day)' : '') : r.start || r.end ? '…' : ''}</span>
+            <button type="button" className="iconbtn danger" aria-label="Remove session" title="Remove session" onClick={() => setSessions(prev => prev.filter(x => x.key !== r.key))}><Icon name="x" size={14} /></button></div> })}
+          <div><button type="button" className="btn" onClick={addRow}><Icon name="plus" /> {sessions.length ? 'Add another session' : 'Add session'}</button></div>
         </div>
-      ) : (
-        <div className="grid">
-          <div className="micwrap full"><label>What did you do / are doing?<input ref={titleRef} {...a11y('title')} value={f.title} onChange={e => set('title', e.target.value)} placeholder="e.g. Fixed stock posting bug in rice mill flow" /></label><MicButton d={dTitle} /></div>
-          <label>{timed ? 'Total (from the sessions below)' : 'Duration'}<input ref={durRef} {...a11y('dur')} disabled={timed} value={timed ? (allComplete ? durToInput(totalSecs) || '0m' : '') : f.dur} onChange={e => onDur(e.target.value)} placeholder="30m · 1h 5m 30s · 1:01:01" /></label>
-          <label>Project<input list="dl-p" value={f.project} onChange={e => set('project', e.target.value)} /></label>
-          <div className="full sess">
-            <div className="row"><b>Sessions</b><span className="mute small">start → end in 24-hour time; seconds optional. A task can continue on other days: add a session on that date.</span>
-              {timed && <b className="right" aria-live="polite">Total {fmtDur(totalSecs)}</b>}</div>
-            {(initial?.series_days ?? 1) > 1 && <div className="mute small">This task continues over {initial!.series_days} days; all of its sessions are listed.</div>}
-            {sessions.map(r => { const n = rowSecs(r); return <div className="srow" key={r.key}>
-              <input type="date" aria-label="Session date" value={r.date} onChange={e => upd(r.key, { date: e.target.value })} />
-              <TimeInput value={r.start} onChange={v => upd(r.key, { start: v })} aria-label="Session start, 24-hour" />
-              <span aria-hidden="true" className="mute">→</span>
-              <TimeInput value={r.end} onChange={v => upd(r.key, { end: v })} disabled={r.running} placeholder={r.running ? 'running' : undefined} aria-label="Session end, 24-hour" />
-              <span className="mute srdur">{r.running ? 'running' : n != null ? fmtDur(n) + ((sec(r.end) ?? 0) < (sec(r.start) ?? 0) ? ' (+1 day)' : '') : r.start || r.end ? '…' : ''}</span>
-              <button type="button" className="iconbtn danger" aria-label="Remove session" title="Remove session" onClick={() => setSessions(prev => prev.filter(x => x.key !== r.key))}><Icon name="x" size={14} /></button></div> })}
-            <button type="button" className="btn" onClick={addRow}><Icon name="plus" /> Add session</button>
-          </div>
-          {details}
-        </div>
-      )}
-      {compact && open && <div className="grid" style={{ marginTop: 10 }}>{details}</div>}
-      {compact && <div className="chips presets" role="group" aria-label="Quick durations"><span className="mute small">Quick duration</span>
-        {PRESETS.map(p => <button type="button" key={p} className="chip" onClick={() => preset(p)}>{p}</button>)}</div>}
+        <button type="button" className="link full fold" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={open ? 'chevD' : 'chevR'} size={14} /> Outcome, ticket, tags, notes</button>
+        {open && details}
+      </div>
       <DictationStatus d={dTitle} /><DictationStatus d={dDet} />
       {err && <div id="entry-err" role="alert" style={{ color: 'var(--bad)', marginTop: 8 }}>{err}</div>}
       <div className="row" style={{ marginTop: 10 }}>
-        {!compact && <button className="btn pri" onClick={save}>{edit ? 'Save changes' : <><Icon name="plus" /> Log it</>}</button>}
-        {!compact && allowTimer && !edit && <button className="btn" onClick={startTimer}><Icon name="play" /> Start timer</button>}
-        <label className="inline"><input type="checkbox" checked={f.star} onChange={e => set('star', e.target.checked)} /><Icon name="star" size={14} fill={f.star} /> Achievement</label>
-        <label className="inline" title="For a build, a long test run or an AI agent: it runs beside your timer and adds no hours"><input type="checkbox" checked={f.bg} onChange={e => set('bg', e.target.checked)} /><Icon name="layers" size={14} /> Background</label>
-        {compact && <button className="btn ghost right" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Fewer details' : 'More details'}</button>}
-        {compact && <span className="mute small kbdhint"><kbd>Enter</kbd> log · <kbd>Shift</kbd>+<kbd>Enter</kbd> timer</span>}
+        <button className="btn pri" onClick={save}>{edit ? 'Save changes' : 'Log it'}</button>
+        {allowTimer && !edit && <button className="btn" onClick={startTimer}><Icon name="play" size={13} fill /> Start timer</button>}
+        <span className="right row"><label className="inline"><input type="checkbox" checked={f.star} onChange={e => set('star', e.target.checked)} /> Achievement</label>
+        <label className="inline" title="For a build, a long test run or an AI agent: it runs beside your timer and adds no hours"><input type="checkbox" checked={f.bg} onChange={e => set('bg', e.target.checked)} /> Background</label></span>
       </div>
     </div>
   )

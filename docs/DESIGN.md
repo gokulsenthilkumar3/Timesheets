@@ -290,3 +290,17 @@ Bugs found and fixed by this: (1) the speech detector used an absolute volume cu
 | Speed | sent about a second after a change; changes elsewhere arrive through the live connection; a check every minute | |
 | Safety | https, or http inside the own network only; password not stored; sign-in key encrypted by Windows | |
 | Restored backups | restoring on the PC disconnects it; replaced data on the website stops syncing until connected again | an old copy is never mixed in silently |
+
+## 24. New look (0.5.0)
+| Topic | Decision | Why |
+|---|---|---|
+| Colour | the screen is ink on paper; colour means a project, or something running now (plus warning and error) | what is running is seen at once |
+| Timer bar | on every page: type and Enter starts, with a time filled in it logs (`45m`, `9:30-10`); recent work is offered. On a phone the running timer is on every page, the input on Today | the main job must not need a page change |
+| Menu | 6 places instead of 10: Today, Tasks, Timesheet (Day, Week, All entries), Insights, Review (Weekly review, Achievements, Report), Settings | three pages showed the same hours |
+| Today | one bar for the day (logged, present but not logged, target) instead of four boxes; to do and logged on the left, timeline on the right | |
+| Timeline | a real calendar of the day; click or drag free time to log it (`DayTimeline.tsx`), also on Day | gaps are where forgotten work is |
+| Tasks | one row of tools; filter and view settings open on demand; actions appear on hover or focus, always visible on touch | |
+| Entry form | outcome, ticket, tags and notes fold away until used | |
+| Font | Figtree, bundled (OFL) | same on every device; the page may not load anything from outside |
+
+`styles.css` is one file: tokens, shell, timer bar, day, primitives, pages, then window sizes, touch, phone. Text contrast is at least 4.5:1 on every surface in both themes.

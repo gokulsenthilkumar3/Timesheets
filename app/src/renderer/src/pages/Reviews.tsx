@@ -7,7 +7,7 @@ export function Achievements() {
   const [rows] = useData<any[]>('listEntries', { starred: true, limit: 2000 })
   const q = (d: string) => `${d.slice(0, 4)} Q${Math.ceil(+d.slice(5, 7) / 3)}`
   const groups = new Map<string, any[]>(); rows?.forEach(e => groups.set(q(e.local_date), [...(groups.get(q(e.local_date)) ?? []), e]))
-  return (<><div className="pagehead"><h1>Achievements</h1><span className="sub">Your brag doc · {rows?.length ?? 0} starred</span></div>
+  return (<><div className="pagehead"><h1>Achievements</h1><span className="sub">{rows?.length ?? 0} so far. Everything you marked, ready for your next review</span></div>
     {[...groups].map(([k, es]) => <div className="card" key={k}><h2 className="sec" style={{ marginTop: 0 }}>{k}</h2>
       {es.map(e => <div key={e.id} style={{ marginBottom: 10 }}><div className="row" style={{ gap: 6 }}><Dot color={e.project_color} /><b>{e.title}</b>
         {e.project && <span className="pill">{e.project}</span>}<span className="mute small right">{e.local_date}</span></div>

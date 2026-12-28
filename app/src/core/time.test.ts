@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { presentMinutes, coverage, localDate, weekStart, median, fmtHM } from './time'
+import { presentMinutes, coverage, localDate, weekStart, median, fmtHM, parseSpent } from './time'
 
 describe('time', () => {
   it('present minutes subtracts breaks', () => {
@@ -15,6 +15,11 @@ describe('time', () => {
   it('localDate uses local calendar', () => expect(localDate(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05'))
   it('weekStart is Monday', () => { expect(weekStart('2026-12-22')).toBe('2026-12-21'); expect(weekStart('2026-12-27')).toBe('2026-12-21') })
   it('median', () => { expect(median([3, 1, 2])).toBe(2); expect(median([1, 2, 3, 4])).toBe(2.5); expect(median([])).toBeNull() })
+  it('time box: a duration, or from-to', () => {
+    expect(parseSpent('45m')).toEqual({ seconds: 2700 }); expect(parseSpent('1h 30m')).toEqual({ seconds: 5400 })
+    expect(parseSpent('9:30-10')).toEqual({ start: 34200, end: 36000 }); expect(parseSpent('9:30 to 11:15')).toEqual({ start: 34200, end: 40500 }); expect(parseSpent('23:30 – 0:15')).toEqual({ start: 84600, end: 900 })
+    for (const bad of ['', 'soon', '0m', '10-10', '25:00-26:00']) expect(parseSpent(bad), bad).toBeNull()
+  })
   it('fmtHM', () => expect(fmtHM(125)).toBe('2h 05m'))
 })
 

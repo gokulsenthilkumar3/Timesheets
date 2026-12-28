@@ -1,6 +1,7 @@
 import { start, me, Me, login, signup, onOnline } from './bridge'      // first: it installs window.ts, which the screens read when they load
 import React, { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/figtree/wght.css'
 import '../renderer/src/styles.css'
 import { App } from '../renderer/src/App'
 import { Icon, ToastProvider } from '../renderer/src/ui'

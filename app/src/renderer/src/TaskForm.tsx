@@ -3,7 +3,7 @@ import { durToInput, fmtDur, parseDurationSec } from '../../core/time'
 import { call, clock, fmtDate, useData } from './hooks'
 import { DirtyCtx, Icon, Modal, TimeInput, TOUCH, useToast } from './ui'
 
-export const PRIORITIES: [number, string, string][] = [[3, 'High', 'var(--bad)'], [2, 'Medium', 'var(--warn)'], [1, 'Low', 'var(--acc)'], [0, 'No priority', 'var(--mute)']]
+export const PRIORITIES: [number, string, string][] = [[3, 'High', 'var(--bad)'], [2, 'Medium', 'var(--warn)'], [1, 'Low', 'var(--mute)'], [0, 'No priority', 'var(--mute)']]
 export const errText = (e: any) => String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 export interface Status { id: number; name: string; color: string; kind: 'todo' | 'doing' | 'done' }
 type Sub = { key: number; title: string; is_done: boolean }

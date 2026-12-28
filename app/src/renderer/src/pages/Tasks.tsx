@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BUCKETS, bucketDate, dueBucket, parseQuick } from '../../../core/tasks'
 import { fmtDur, isoWeekday } from '../../../core/time'
 import { call, cmd, fmtDate, useData } from '../hooks'
-import { Dot, Empty, Icon, Modal, useToast } from '../ui'
+import { Dot, Empty, Icon, Modal, Pop, useToast } from '../ui'
 import { EntryForm } from '../EntryForm'
 import { BulkBar, Calendar, ImportTasks } from '../TaskTools'
 import { errText, PRIORITIES, Status, StatusEditor, TaskForm } from '../TaskForm'
@@ -62,24 +62,24 @@ export type Actions = ReturnType<typeof useTaskActions>
 
 export function Card({ t, b, act, onOpen, cols, col, line, sel }: { t: T; b: Board; act: Actions; onOpen: (t: T) => void; cols?: Col[]; col?: Col; line?: boolean; sel?: { on: boolean; toggle: () => void } }) {
   const late = !t.completed_at && t.due_date && t.due_date < b.today; const over = t.estimate_min && t.spent_sec > t.estimate_min * 60; const p = PRIORITIES.find(x => x[0] === t.priority)!; const targets = cols?.filter(c => c.patch) ?? []
-  return <div className={'tcard' + (line ? ' line' : '') + (t.completed_at ? ' fin' : '') + (t.running_since ? ' live' : '') + (sel?.on ? ' sel' : '')} onClick={e => { if (sel && !(e.target as HTMLElement).closest('input,button,select')) sel.toggle() }} style={{ ['--p' as any]: t.priority ? p[2] : 'transparent' }}>
+  return <div className={'tcard' + (line ? ' line' : '') + (t.completed_at ? ' fin' : '') + (t.running_since ? ' live' : '') + (sel?.on ? ' sel' : '')} onClick={e => { if (sel && !(e.target as HTMLElement).closest('input,button,select')) sel.toggle() }}>
     {sel ? <input type="checkbox" className="selbox" aria-label={`Select ${t.title}`} checked={sel.on} onChange={sel.toggle} /> : <input type="checkbox" aria-label={`${t.completed_at ? 'Reopen' : 'Finish'} ${t.title}`} checked={!!t.completed_at} onChange={() => act.tick(t)} />}
     <div className="tbody"><button className="rowtitle" onClick={() => (sel ? sel.toggle() : onOpen(t))}><span className="sr">Open </span>{t.title}</button>
-      <div className="tmeta">
-        {t.priority > 0 && <span className="pill" style={{ color: p[2] }}>{p[1]}</span>}
-        {t.due_date && <span className={'pill' + (late ? ' late' : '')}><Icon name="calendar" size={12} />{t.due_date === b.today ? 'Today' : fmtDate(t.due_date)}{t.due_time && ` ${t.due_time}`}{t.repeats && <><Icon name="undo" size={11} /><span className="sr">repeats</span></>}</span>}
-        {t.project && <span className="pill"><Dot color={t.project_color} size={8} />{t.project}</span>}
-        {!!t.is_personal && <span className="pill"><Icon name="lock" size={11} />Personal</span>}
-        {t.assignee && <span className="pill">→ {t.assignee}</span>}{t.created_by && <span className="pill">from {t.created_by}</span>}
-        {t.sub_total > 0 && <span className="pill"><Icon name="check" size={12} />{t.sub_done}/{t.sub_total}</span>}
-        {(t.spent_sec > 0 || t.estimate_min) && <span className={'pill' + (over ? ' over' : '')} title={over ? 'More time than estimated' : 'Time logged / estimated'}><Icon name="clock" size={12} />{fmtDur(Math.floor(t.spent_sec / 60) * 60)}{t.estimate_min ? ` / ${fmtDur(t.estimate_min * 60)}` : ''}</span>}
-        {t.files > 0 && <span className="pill" title="Files"><Icon name="file" size={12} />{t.files}</span>}{t.comments > 0 && <span className="pill" title="Comments"><Icon name="edit" size={12} />{t.comments}</span>}
-        {t.tags.map((g: string) => <span className="pill" key={g}>#{g}</span>)}
-      </div></div>
+      <div className="facts">
+        {t.priority > 0 && <span style={{ color: p[2] }}><Icon name="flag" size={12} fill /> {p[1]}</span>}
+        {t.due_date && <span className={late ? 'late' : ''}>{t.due_date === b.today ? 'Today' : fmtDate(t.due_date)}{t.due_time && ` ${t.due_time}`}{t.repeats && <> <Icon name="repeat" size={11} /><span className="sr">repeats</span></>}</span>}
+        {t.project && <span><Dot color={t.project_color} size={7} /> {t.project}</span>}
+        {!!t.is_personal && <span>Personal</span>}
+        {t.assignee && <span>→ {t.assignee}</span>}{t.created_by && <span>from {t.created_by}</span>}
+        {t.sub_total > 0 && <span title="Subtasks done">{t.sub_done}/{t.sub_total} done</span>}
+        {(t.spent_sec > 0 || t.estimate_min) && <span className={over ? 'late' : ''} title={over ? 'More time than estimated' : 'Time logged / estimated'}>{t.spent_sec >= 60 ? fmtDur(Math.floor(t.spent_sec / 60) * 60) + (t.estimate_min ? ' of ' : '') : ''}{t.estimate_min ? fmtDur(t.estimate_min * 60) : ''}</span>}
+        {t.files > 0 && <span title="Files"><Icon name="file" size={11} /> {t.files}</span>}{t.comments > 0 && <span title="Comments"><Icon name="chat" size={11} /> {t.comments}</span>}
+        {t.tags.map((g: string) => <span key={g}>#{g}</span>)}
+      </div>{!!t.estimate_min && t.spent_sec >= 60 && <div className={'tprog' + (over ? ' over' : '')}><i style={{ width: Math.min(100, (t.spent_sec / 60 / t.estimate_min) * 100) + '%' }} /></div>}</div>
     {!sel && <div className="tacts">
       {targets.length > 0 && <select className="tmove" aria-label={`Move ${t.title} to`} title="Move to…" value={col?.key ?? ''} onChange={e => { const c = targets.find(x => x.key === e.target.value); if (c) act.move(t, c.patch!(t, col?.key)) }}>{!col?.patch && <option value={col?.key ?? ''}>{col?.label}</option>}{targets.map(c => <option key={c.key} value={c.key}>{c.label}</option>)}</select>}
       {!t.completed_at && <button className={'iconbtn' + (t.my_day ? ' on' : '')} aria-pressed={!!t.my_day} aria-label={`My day: ${t.title}`} title={t.my_day ? 'Remove from My day' : 'Add to My day'} onClick={() => act.myDay(t)}><Icon name="sun" /></button>}
-      {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className="iconbtn play" aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill={!!t.running_since} /></button>}
+      {!t.is_personal && !t.assignee && (!t.completed_at || t.running_since) && <button className="iconbtn play" aria-label={`${t.running_since ? 'Stop' : 'Start'} timer on ${t.title}`} title={t.running_since ? 'Stop timer' : 'Start timer'} onClick={() => act.timer(t)}><Icon name={t.running_since ? 'stop' : 'play'} fill size={14} /></button>}
     </div>}</div>
 }
 
@@ -88,8 +88,8 @@ function Quick({ start, today }: { start: object; today: string }) {
   useEffect(() => { const h = () => ref.current?.focus(); window.addEventListener('ts-focus-task', h); return () => window.removeEventListener('ts-focus-task', h) }, [])
   const add = async () => { if (!v.trim()) return ref.current?.focus(); const { tags, ...q } = parseQuick(v, today); if (!q.title) return toast('Add a title next to the marks', { kind: 'bad' })
     try { await call('saveTask', { ...start, ...q, tags: [...((start as any).tags ?? []), ...tags] }); setV('') } catch (e) { toast(errText(e), { kind: 'bad' }) } }
-  return <form className="tquick" onSubmit={e => { e.preventDefault(); add() }}><input ref={ref} aria-label="Add a task" aria-describedby="tq-help" placeholder="Add a task and press Enter" value={v} onChange={e => setV(e.target.value)} /><button className="btn pri"><Icon name="plus" /> Add</button>
-    <span id="tq-help" className="mute small">Shortcuts: <code>^fri</code> due · <code>!high</code> priority · <code>#tag</code> · <code>~2h</code> estimate · <code>@Name</code> who does it</span></form>
+  return <form className="tquick" onSubmit={e => { e.preventDefault(); add() }}><Icon name="plus" /><input ref={ref} aria-label="Add a task" aria-describedby="tq-help" placeholder="Add a task" value={v} onChange={e => setV(e.target.value)} />
+    <span id="tq-help" className="tqhelp"><code>^fri</code> due <code>!high</code> priority <code>#tag</code> <code>~2h</code> estimate <code>@Name</code> who does it</span></form>
 }
 
 export function Tasks() {
@@ -115,22 +115,24 @@ export function Tasks() {
   }
   return <>
     <div className="pagehead"><h1>Tasks</h1><span className="sub">{view.hint}</span>
-      <div className="right row"><div className="seg2" role="group" aria-label="Layout">{([['board', 'Board', 'grid'], ['list', 'List', 'list'], ['calendar', 'Calendar', 'calendar']] as const).map(([m, l, i]) => <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setS({ mode: m })}><Icon name={i} /> {l}</button>)}</div>
-        <button className="btn pri" onClick={() => setOpen({ initial: start })}><Icon name="plus" /> New task</button></div></div>
+      <div className="right row"><div className="seg2" role="group" aria-label="Layout">{([['board', 'Board', 'grid'], ['list', 'List', 'list'], ['calendar', 'Calendar', 'calendar']] as const).map(([m, l, i]) => <button key={m} aria-pressed={mode === m} className={mode === m ? 'on' : ''} onClick={() => setS({ mode: m })}><Icon name={i} size={14} /> {l}</button>)}</div>
+        <button className="btn pri" aria-label="New task" onClick={() => setOpen({ initial: start })}><Icon name="plus" /> <span className="tl">New task</span></button></div></div>
     <div className="tabs tviews" role="group" aria-label="Views">{VIEWS.map(v => { const n = show === 'trash' ? 0 : b.tasks.filter(t => (show === 'done' || !t.completed_at) && v.has(t)).length; return <button key={v.k} title={v.hint} aria-pressed={s.view === v.k} className={s.view === v.k ? 'on' : ''} onClick={() => setS({ view: v.k })}>{v.label}{n > 0 && <span className="cnt2">{n}</span>}</button> })}</div>
-    {show === 'active' && <Quick start={start} today={b.today} />}
     <div className="tbar">
-      <input type="search" aria-label="Search tasks" placeholder="Search tasks" value={q} onChange={e => setQ(e.target.value)} />
-      {!agenda && mode !== 'calendar' && <label>Group by<select value={s.group} onChange={e => setS({ group: e.target.value as Group })}>{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
-      <label>Sort by<select value={sort} onChange={e => setS({ sort: e.target.value as any })}>{Object.entries(SORTS).filter(([k]) => !agenda || k !== 'manual').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
-      <label>Project<select value={proj} onChange={e => setProj(e.target.value)}><option value="">All</option>{uniq(t => (t.project ? [t.project] : [])).map(x => <option key={x}>{x}</option>)}</select></label>
-      <label>Tag<select value={tag} onChange={e => setTag(e.target.value)}><option value="">All</option>{uniq(t => t.tags).map(x => <option key={x}>{x}</option>)}</select></label>
-      <label>Priority<select value={prio} onChange={e => setPrio(e.target.value)}><option value="">All</option>{PRIORITIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-      <label>Show<select value={show} onChange={e => setShow(e.target.value as any)}><option value="active">Open + last 14 days</option><option value="done">All finished</option><option value="trash">Deleted</option></select></label>
-      {filtered && <button className="link" onClick={() => { setQ(''); setProj(''); setTag(''); setPrio('') }}>Clear filters</button>}
-      {show !== 'trash' && <button className={'btn ghost' + (picked ? ' on' : '')} aria-pressed={!!picked} onClick={() => setPicked(picked ? null : new Set())}><Icon name="check" /> Select</button>}
-      <button className="btn ghost" onClick={() => setImp(true)}><Icon name="file" /> Import</button>
-      {group === 'status' && mode !== 'calendar' && <button className="btn ghost" onClick={() => setCols(true)}><Icon name="cog" /> Columns</button>}
+      {show === 'active' && <Quick start={start} today={b.today} />}
+      <div className="tools"><input type="search" aria-label="Search tasks" placeholder="Search" value={q} onChange={e => setQ(e.target.value)} />
+        <Pop label="Filter" icon="filter" count={+!!proj + +!!tag + +!!prio + +(show !== 'active')}>
+          <label>Project<select value={proj} onChange={e => setProj(e.target.value)}><option value="">All</option>{uniq(t => (t.project ? [t.project] : [])).map(x => <option key={x}>{x}</option>)}</select></label>
+          <label>Tag<select value={tag} onChange={e => setTag(e.target.value)}><option value="">All</option>{uniq(t => t.tags).map(x => <option key={x}>{x}</option>)}</select></label>
+          <label>Priority<select value={prio} onChange={e => setPrio(e.target.value)}><option value="">All</option>{PRIORITIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>Show<select value={show} onChange={e => setShow(e.target.value as any)}><option value="active">Open + last 14 days</option><option value="done">All finished</option><option value="trash">Deleted</option></select></label>
+          {(filtered || show !== 'active') && <button className="link" onClick={() => { setQ(''); setProj(''); setTag(''); setPrio(''); setShow('active') }}>Clear filters</button>}</Pop>
+        <Pop label="View" icon="grid">
+          {!agenda && mode !== 'calendar' && <label>Group by<select value={s.group} onChange={e => setS({ group: e.target.value as Group })}>{GROUPS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>}
+          <label>Sort by<select value={sort} onChange={e => setS({ sort: e.target.value as any })}>{Object.entries(SORTS).filter(([k]) => !agenda || k !== 'manual').map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+          {group === 'status' && mode !== 'calendar' && <button className="btn" onClick={() => setCols(true)}><Icon name="cog" /> Columns</button>}{agenda && <span className="mute small">Agenda is always grouped by due date. Other views can be grouped by status, project and more.</span>}</Pop>
+        {show !== 'trash' && <button className={'btn quiet' + (picked ? ' on' : '')} aria-pressed={!!picked} aria-label="Select tasks" title="Change many tasks at once" onClick={() => setPicked(picked ? null : new Set())}><Icon name="check" /> <span className="tl">Select</span></button>}
+        <button className="btn quiet" aria-label="Import tasks" title="Bring in tasks from a CSV file" onClick={() => setImp(true)}><Icon name="file" /> <span className="tl">Import</span></button></div>
     </div>
     {chosen && show !== 'trash' && <BulkBar chosen={chosen} all={shown} b={b} onPick={ids => setPicked(new Set(ids))} onClose={() => setPicked(null)} />}
     {show === 'trash' ? (shown.length ? <div className="tlist">{shown.map(t => <div className="tcard line" key={t.id}><span className="tbody"><b>{t.title}</b></span><button className="btn" onClick={() => call('restoreTask', t.id)}><Icon name="undo" /> Restore</button></div>)}</div> : <Empty icon="trash" title="No deleted tasks" hint="Deleted tasks stay here for 30 days." />)
@@ -154,8 +156,8 @@ export function TodayTasks() {
   const [b, reload] = useData<Board>('listTasks'); const act = useTaskActions(b?.statuses ?? []); const [open, setOpen] = useState<number | null>(null)
   if (!b?.tasks.some(t => !t.completed_at)) return null
   const l = b.tasks.filter(t => !t.completed_at && !t.assignee && (t.my_day || t.running_since || (t.due_date && t.due_date <= b.today))).sort((x, y) => +!!y.running_since - +!!x.running_since || order.due(x, y))
-  return <div className="card"><div className="row"><b>Tasks for today{l.length > 0 && ` (${l.length})`}</b><button className="link right" onClick={() => cmd('goto', 'tasks')}>All tasks</button></div>
+  return <section className="block"><div className="bhead"><h2>To do today</h2>{l.length > 0 && <span className="cnt2">{l.length}</span>}<button className="link right" onClick={() => cmd('goto', 'tasks')}>All tasks</button></div>
     {l.length ? <div className="tlist inner">{l.slice(0, 6).map(t => <Card key={t.id} t={t} b={b} act={act} line onOpen={x => setOpen(x.id)} />)}{l.length > 6 && <button className="link" onClick={() => cmd('goto', 'tasks')}>{l.length - 6} more…</button>}</div>
       : <p className="mute small" style={{ margin: '6px 0 0' }}>Nothing is due today. Pick tasks for today with the sun button on the Tasks page.</p>}
-    {open && <Modal title="Task" onClose={() => setOpen(null)} width={680}><TaskForm id={open} statuses={b.statuses} people={b.people} onDone={() => { setOpen(null); reload() }} /></Modal>}</div>
+    {open && <Modal title="Task" onClose={() => setOpen(null)} width={680}><TaskForm id={open} statuses={b.statuses} people={b.people} onDone={() => { setOpen(null); reload() }} /></Modal>}</section>
 }

@@ -7,23 +7,23 @@ const tod = (m: number | null) => m == null ? '–' : `${String(Math.floor(m / 6
 
 function Bars({ title, rows }: { title: string; rows: { name: string; minutes: number; color?: string | null }[] }) {
   const max = Math.max(1, ...rows.map(r => r.minutes)); const total = rows.reduce((s, r) => s + r.minutes, 0) || 1
-  return <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>{title}</h2>
-    {rows.map(r => <div key={r.name} style={{ marginBottom: 8 }}><div className="row" style={{ gap: 6 }}><Dot color={r.color} /><span>{r.name}</span>
+  return <section className="block"><div className="bhead"><h2>{title}</h2></div>
+    {rows.map(r => <div key={r.name} style={{ marginBottom: 10 }}><div className="row" style={{ gap: 6 }}>{r.color && <Dot color={r.color} />}<span>{r.name}</span>
       <span className="right mute">{hrs(r.minutes)} · {Math.round((r.minutes / total) * 100)}%</span></div>
-      <div className="bar"><i style={{ width: (r.minutes / max) * 100 + '%', background: r.color || 'var(--acc)' }} /></div></div>)}
-    {!rows.length && <span className="mute">No data</span>}</div>
+      <div className="bar"><i style={{ width: (r.minutes / max) * 100 + '%', background: r.color || 'var(--bar)' }} /></div></div>)}
+    {!rows.length && <span className="mute">No data</span>}</section>
 }
 
 /** Daily hours as SVG bars with a target line. Estimated days are lighter. */
 function Trend({ daily, target }: { daily: any[]; target: number }) {
   if (!daily.length) return null
-  const W = 1000, H = 150, pad = 26, max = Math.max(target * 1.25, ...daily.map(d => d.presentMin)), bw = Math.min(28, (W - pad) / daily.length - 3)
+  const W = 760, H = 180, pad = 26, max = Math.max(target * 1.25, ...daily.map(d => d.presentMin)), bw = Math.min(28, (W - pad) / daily.length - 3)
   const x = (i: number) => pad + i * ((W - pad) / daily.length) + 2, y = (m: number) => H - 18 - (m / max) * (H - 30)
   return <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Daily hours trend" style={{ display: 'block' }}>
-    <line x1={pad} x2={W} y1={y(target)} y2={y(target)} stroke="var(--warn)" strokeDasharray="5 4" /><text x={0} y={y(target) + 4} fontSize="11" fill="var(--mute)">{Math.round(target / 60)}h</text>
-    {daily.map((d, i) => <g key={d.date}><rect x={x(i)} y={y(d.presentMin)} width={bw} height={H - 18 - y(d.presentMin)} rx="3" fill="var(--acc)" opacity={d.estimated ? 0.45 : 1}>
+    <line x1={pad} x2={W} y1={y(target)} y2={y(target)} stroke="var(--warn)" strokeDasharray="5 4" /><text x={0} y={y(target) + 4} fontSize="12" fill="var(--mute)">{Math.round(target / 60)}h</text>
+    {daily.map((d, i) => <g key={d.date}><rect x={x(i)} y={y(d.presentMin)} width={bw} height={H - 18 - y(d.presentMin)} rx="3" fill="var(--bar)" opacity={d.estimated ? 0.45 : 1}>
       <title>{d.date}: {hm(d.presentMin)}{d.estimated ? ' (estimated)' : ''}</title></rect>
-      {daily.length <= 31 && <text x={x(i) + bw / 2} y={H - 4} fontSize="10" textAnchor="middle" fill="var(--mute)">{d.date.slice(8)}</text>}</g>)}
+      {daily.length <= 31 && <text x={x(i) + bw / 2} y={H - 4} fontSize="12" textAnchor="middle" fill="var(--mute)">{d.date.slice(8)}</text>}</g>)}
   </svg>
 }
 
@@ -42,17 +42,17 @@ export function Insights() {
       <div className="stats">
         <div className="stat"><span>Average / day</span><b>{hm(r.avgPresentPerDayMin)}</b><small>{r.daysCounted} days counted</small></div>
         <div className="stat"><span>Average / week</span><b>{hm(r.avgPresentPerWeekMin)}</b><small>avg day × workdays</small></div>
-        <div className="stat"><span>This week vs last (same days)</span><b style={{ color: wkDelta >= 0 ? 'var(--ok)' : 'var(--warn)' }}>{wkDelta >= 0 ? '+' : '−'}{hm(Math.abs(wkDelta))}</b><small>{hm(r.thisWeekMin)} vs {hm(r.lastWeekMin)}</small></div>
-        <div className="stat"><span>vs target ({hm(r.targetMin)}/day)</span><b>{dv == null ? '–' : (dv >= 0 ? '+' : '−') + hm(Math.abs(dv))}</b><small>{dv != null && dv >= 0 ? 'over' : 'under'} in total</small></div>
+        <div className="stat"><span>This week so far</span><b style={{ color: !wkDelta ? undefined : wkDelta > 0 ? 'var(--ok)' : 'var(--warn)' }}>{wkDelta > 0 ? '+' : wkDelta < 0 ? '−' : ''}{hm(Math.abs(wkDelta))}</b><small>{hm(r.thisWeekMin)}, last week {hm(r.lastWeekMin)}</small></div>
+        <div className="stat"><span>Against target</span><b>{dv == null ? '–' : (dv >= 0 ? '+' : '−') + hm(Math.abs(dv))}</b><small>{hm(r.targetMin)} a day</small></div>
         <div className="stat"><span>Coverage</span><b>{pct(r.coverage)}</b><small>exact days only</small></div>
         <div className="stat"><span>Typical day</span><b>{tod(r.medianStartMin)}–{tod(r.medianEndMin)}</b><small>median in / out</small></div></div>
-      <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Hours per day <span style={{ textTransform: 'none', letterSpacing: 0 }}>(dashed = target; light bars = estimated)</span></h2><Trend daily={r.daily} target={r.targetMin} /></div>
-      <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Average by weekday</h2>
-        <div className="row" style={{ alignItems: 'flex-end', height: 130, gap: 'clamp(2px, 1.5vw, 14px)', flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
-          <div className="mute small">{w.avgMin != null ? hrs(w.avgMin) : ''}</div>
-          <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 80, background: 'var(--acc)', borderRadius: 5, minHeight: w.avgMin ? 3 : 0 }} />{WD[w.weekday]}</div>)}</div></div></>}
-    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(300px,100%),1fr))' }}>
-      <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory} /><Bars title="By tool" rows={r.bySource} /></div>
+      <div className="insrow"><section className="block"><div className="bhead"><h2>Hours per day</h2><span className="mute small">dashed line is your target{r.estimatedDays > 0 && ', pale bars are estimated'}</span></div><Trend daily={r.daily} target={r.targetMin} /></section>
+      <section className="block"><div className="bhead"><h2>By weekday</h2></div>
+        <div className="row" style={{ alignItems: 'flex-end', height: 168, gap: 6, flexWrap: 'nowrap' }}>{r.byWeekday.map((w: any) => <div key={w.weekday} style={{ flex: 1, textAlign: 'center', maxWidth: 90, minWidth: 0 }}>
+          <div className="mute small">{w.avgMin != null ? (w.avgMin / 60).toFixed(1) : ''}</div>
+          <div style={{ height: ((w.avgMin ?? 0) / maxWd) * 108, background: 'var(--bar)', borderRadius: 3, minHeight: w.avgMin ? 3 : 0, maxWidth: 34, margin: '2px auto 4px' }} /><span className="mute small">{WD[w.weekday]}</span></div>)}</div></section></div></>}
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))', gap: 36 }}>
+      <Bars title="By project" rows={r.byProject} /><Bars title="By category" rows={r.byCategory.map((x: any) => ({ ...x, color: null }))} /><Bars title="By tool" rows={r.bySource} /></div>
     {r.missingDays.length > 0 && <div className="card"><h2 className="sec" style={{ marginTop: 0 }}>Workdays with no log ({r.missingDays.length})</h2><span className="mute">{r.missingDays.join(', ')}</span></div>}
   </>)
 }

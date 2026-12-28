@@ -6,5 +6,5 @@ export default defineConfig({
   // Two main-process entries: the app itself and the voice (Whisper) worker thread.
   main: { build: { rollupOptions: { input: { index: resolve(__dirname, 'src/main/index.ts'), voiceWorker: resolve(__dirname, 'src/main/voiceWorker.ts') } } } },
   preload: {},
-  renderer: { plugins: [react()] }
+  renderer: { plugins: [react()], build: { assetsInlineLimit: f => (f.endsWith('.woff2') ? false : undefined) } }      // fonts stay files: the page may not load data: fonts
 })

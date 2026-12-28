@@ -16,7 +16,7 @@ const P: Record<string, string> = {
   cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 2v3M12 19v3M4.9 4.9 7 7M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1',
   lock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4', sun: 'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4',
   moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z', undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7',
-  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', home: 'M3 11 12 3l9 8v10H3z', chevL: 'm15 18-6-6 6-6', chevR: 'm9 18 6-6-6-6',
+  grid: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z', home: 'M3 11 12 3l9 8v10H3z', chevL: 'm15 18-6-6 6-6', chevR: 'm9 18 6-6-6-6', chevD: 'm6 9 6 6 6-6', flag: 'M5 21V4h13l-2.5 4.5L18 13H5', filter: 'M4 6h16M7 12h10M10 18h4', repeat: 'M17 2l4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4M21 13v2a3 3 0 0 1-3 3H3', chat: 'M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.6A8 8 0 1 1 21 12z',
   cmd: 'M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z', list: 'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
   mic: 'M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zM19 11a7 7 0 0 1-14 0M12 18v4M8 22h8',
   more: 'M12 12h.01M5 12h.01M19 12h.01', alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'
@@ -105,6 +105,15 @@ export function Modal({ title, onClose, children, width = 620 }: { title: string
 // ---------- small pieces ----------
 export function Chips<T extends string | number>({ value, options, onChange }: { value: T; options: { v: T; label: string }[]; onChange: (v: T) => void }) {
   return <div className="chips" role="group">{options.map(o => <button key={String(o.v)} className={'chip' + (o.v === value ? ' on' : '')} aria-pressed={o.v === value} onClick={() => onChange(o.v)}>{o.label}</button>)}</div>
+}
+/** A button that opens a small panel; closes on Esc, a click elsewhere, or (menu) after a choice. */
+export function Pop({ label, icon, count, menu, children }: { label: string; icon: string; count?: number; menu?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false); const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (!open) return
+    const out = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false) }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); ref.current?.querySelector('button')?.focus() } }
+    document.addEventListener('pointerdown', out); document.addEventListener('keydown', esc); return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', esc) } }, [open])
+  return <div className="popw" ref={ref}><button type="button" className={'btn quiet' + (count ? ' on' : '')} aria-expanded={open} onClick={() => setOpen(!open)}><Icon name={icon} /> {label}{!!count && <span className="cnt2">{count}</span>}</button>
+    {open && <div className={'pop' + (menu ? ' menu' : '')} onClick={() => menu && setOpen(false)}>{children}</div>}</div>
 }
 export const Dot = ({ color, size = 9 }: { color?: string | null; size?: number }) =>
   <i className="cdot" style={{ width: size, height: size, background: color || 'var(--mute)' }} />

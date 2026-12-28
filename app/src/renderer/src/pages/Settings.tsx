@@ -42,7 +42,7 @@ export function Settings() {
       <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
 
     {tab === 'general' && <div className="card grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(min(260px,100%),1fr))' }}>
-      <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
+      <label>Theme<Chips value={theme} onChange={v => { setThemePref(v); setTheme(v) }} options={[{ v: 'system', label: WEB ? 'Follow this device' : 'Follow Windows' }, { v: 'light', label: 'Light' }, { v: 'dark', label: 'Dark' }]} /></label>
       {!WEB && <label>Away detection: ask after (minutes of no keyboard or mouse; 0 = off)<input type="number" min={0} max={720} value={s.idle_detect_min ?? '10'} onChange={e => put('idle_detect_min', e.target.value)} />
         <span className="mute small">When you come back (or unlock / wake the PC) you choose what to do with that time. Only while you are checked in. Calls and reading have no input, so raise this if it asks too often.</span></label>}
       <label>Target hours per day<input type="number" step="0.5" min={1} max={16} value={s.target_hours_per_day ?? ''} onChange={e => put('target_hours_per_day', e.target.value)} /></label>

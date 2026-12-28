@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { fmtDur, parseClock, atLocal, fmtClockSec } from '../../../core/time'
+import { DayTimeline } from '../DayTimeline'
 import { EntryForm } from '../EntryForm'
 import { EntryRow } from '../EntryRow'
-import { call, useData, clockS, fmtDate, ymd, secOfDayLocal, reportError } from '../hooks'
+import { call, useData, clock, clockS, hm, hms, fmtDate, ymd, reportError } from '../hooks'
 import { Dot, Empty, Icon, Modal, TimeInput, useToast } from '../ui'
 
 const shift = (s: string, n: number) => { const d = new Date(s + 'T00:00'); d.setDate(d.getDate() + n); return ymd(d) }
-const pos = (iso: string) => Math.max(0, Math.min(100, (secOfDayLocal(iso) / 86400) * 100))
 const BREAK_LABELS = ['Lunch', 'Break', 'Tea / coffee', 'Walk', 'Personal']
 
 function BreakModal({ date, brk, preset, onClose, onSaved }: { date: string; brk?: any; preset?: { start: string; end: string }; onClose: () => void; onSaved: () => void }) {
@@ -79,15 +79,9 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
   useEffect(() => { if (!isToday) return; const i = setInterval(reload, 15_000); return () => clearInterval(i) }, [isToday, date])
   const entry = (id: number) => day?.entries.find((e: any) => e.id === id)
   const T = log?.totals
-  const summary = useMemo(() => !log ? '' : `${log.items.filter((i: any) => i.kind === 'work').length} work sessions, ${log.items.filter((i: any) => i.kind === 'break').length} breaks`, [log])
-  const nowTick = new Date().toISOString()
-  /** Overlapping tasks each get their own strip of the bar, so one never hides the other. */
-  const lane = (w: any) => { if (!(w.seconds - w.counted > 1)) return {}
-    const ts = log.shared.find((g: any) => g.tasks.some((t: any) => t.id === w.entry_id))?.tasks ?? []; const k = ts.findIndex((t: any) => t.id === w.entry_id)
-    return k < 0 ? {} : { top: `calc(4px + (100% - 8px) * ${k / ts.length})`, bottom: `calc(4px + (100% - 8px) * ${1 - (k + 1) / ts.length})`, borderRadius: 2 } }
 
   return (<>
-    <div className="pagehead"><h1>Day log</h1><span className="sub">{new Date(date + 'T00:00').toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+    <div className="pagehead"><h1>{new Date(date + 'T00:00').toLocaleDateString([], { weekday: 'long' })}<span className="sub">{new Date(date + 'T00:00').toLocaleDateString([], { day: 'numeric', month: 'long', year: 'numeric' })}</span></h1>
       <div className="right row">
         <button className="iconbtn" aria-label="Previous day" onClick={() => onDate(shift(date, -1))}><Icon name="chevL" /></button>
         <input type="date" aria-label="Pick a date" value={date} max={ymd()} onChange={e => e.target.value && onDate(e.target.value)} />
@@ -96,54 +90,43 @@ export function Day({ date, onDate }: { date: string; onDate: (d: string) => voi
 
     {log && <>
       <div className="stats">
-        <div className="stat"><span>Checked in</span><b>{log.day?.checkin_at ? clockS(log.day.checkin_at) : '–'}</b>
-          <small>{log.day?.checkout_at ? `out ${clockS(log.day.checkout_at)}` : log.day?.checkin_at ? 'still in' : ''} <button className="link" onClick={() => setTimes(true)}>edit</button></small></div>
-        <div className="stat"><span>Worked</span><b>{fmtDur(T.workedSec + T.manualSec)}</b><small>{fmtDur(T.workedSec)} timed{T.manualSec ? ` + ${fmtDur(T.manualSec)} without times` : ''}</small></div>
-        <div className="stat"><span>Breaks</span><b>{fmtDur(T.breakSec)}</b></div>
-        <div className="stat"><span>Not logged</span><b style={{ color: T.gapSec > 1800 ? 'var(--warn)' : undefined }}>{fmtDur(T.gapSec)}</b><small>between check-in and out</small></div>
-        <div className="stat"><span>Present</span><b>{fmtDur(T.presentSec)}</b></div></div>
-
-      <div className="card">
-        <div className="clock24" role="img" aria-label={`24-hour view of ${fmtDate(date)}: ${summary}`}>
-          {log.items.filter((i: any) => i.kind === 'gap').map((g: any, k: number) => <div key={'g' + k} className="c24 gap" style={{ left: pos(g.start) + '%', width: Math.max(0.2, pos(g.end) - pos(g.start)) + '%' }} />)}
-          {log.items.filter((i: any) => i.kind === 'break').map((b: any) => <div key={'b' + b.break_id} className="c24 brk" title={`${b.label || 'Break'} ${clockS(b.start)}–${b.end ? clockS(b.end) : 'now'}`} style={{ left: pos(b.start) + '%', width: Math.max(0.2, pos(b.end ?? nowTick) - pos(b.start)) + '%' }} />)}
-          {log.items.filter((i: any) => i.kind === 'work').map((w: any) => <div key={'w' + w.span_id} className="c24 work" title={`${w.title} ${clockS(w.start)}–${w.end ? clockS(w.end) : 'now'}`} style={{ left: pos(w.start) + '%', width: Math.max(0.2, pos(w.end ?? nowTick) - pos(w.start)) + '%', background: w.color || 'var(--acc)', ...lane(w) }} />)}
-          {log.items.filter((i: any) => i.kind === 'background').map((w: any) => { const end = w.end ?? nowTick, a = pos(w.start), b = ymd(new Date(end)) > date ? 100 : pos(end)
-            return <div key={'bg' + w.span_id} className="c24 bgt" title={`${w.title} (background) ${clockS(w.start)}–${w.end ? clockS(w.end) : 'now'}`} style={{ left: a + '%', width: Math.max(0.2, b - a) + '%', background: w.color || 'var(--acc)' }} /> })}
-          {isToday && <div className="c24 now" style={{ left: pos(nowTick) + '%' }} />}
-        </div>
-        <div className="c24ticks" aria-hidden="true">{[0, 3, 6, 9, 12, 15, 18, 21, 24].map(h => <span key={h} style={{ left: (h / 24) * 100 + '%' }}>{String(h % 24).padStart(2, '0')}</span>)}</div>
-        <div className="row small mute" style={{ marginTop: 6 }}><span>solid = work</span><span>hatched = break</span><span>outline = present but not logged</span>{log.items.some((i: any) => i.kind === 'background') && <span>thin line = background</span>}</div>
-      </div>
+        <div className="stat"><span>Checked in</span><b>{clock(log.day?.checkin_at)}</b>
+          <small>{log.day?.checkout_at ? `out ${clock(log.day.checkout_at)}` : log.day?.checkin_at ? 'still in' : ''} <button className="link" onClick={() => setTimes(true)}>edit</button></small></div>
+        <div className="stat"><span>Worked</span><b>{hm((T.workedSec + T.manualSec) / 60)}</b><small>{T.manualSec ? `${hms(T.manualSec / 60)} without times` : ''}</small></div>
+        <div className="stat"><span>Breaks</span><b>{hms(T.breakSec / 60)}</b></div>
+        <div className="stat"><span>Not logged</span><b style={{ color: T.gapSec > 1800 ? 'var(--warn)' : undefined }}>{hms(T.gapSec / 60)}</b></div>
+        <div className="stat"><span>Present</span><b>{hm(T.presentSec / 60)}</b></div></div>
 
       {log.shared.map((g: any) => <SharedCard key={g.tasks.map((t: any) => t.id).join('-')} g={g} onSaved={reload} />)}
       {log.clashes > 0 && <div className="banner"><Icon name="alert" /><span><b>Some work overlaps a break</b> (marked “during a break” below). It still counts as worked; adjust the times if that is not what you meant.</span></div>}
-      <div className="row" style={{ margin: '4px 0 8px' }}>
-        <h2 className="sec" style={{ margin: 0 }}>Timeline</h2>
+      <div className="split day"><aside className="side" aria-label="Calendar of the day"><DayTimeline log={log} onEdit={id => { const e = entry(id); if (e) setEdit(e) }} onAdd={(start, end) => setAdd({ start, end })} onBreak={i => setBrk({ b: { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })} /></aside><div>
+      <div className="bhead">
+        <h2>Step by step</h2>
         <span className="right row">
-          <button className="btn" onClick={() => setAdd({ start: '', end: '' })}><Icon name="plus" /> Add work</button>
-          <button className="btn" onClick={() => setBrk({})}><Icon name="coffee" /> Add break</button></span></div>
+          <button className="btn" onClick={() => setAdd({ start: '', end: '' })}><Icon name="plus" /> Work</button>
+          <button className="btn" onClick={() => setBrk({})}><Icon name="coffee" /> Break</button></span></div>
 
-      {!log.items.length && !log.manual.length ? <div className="card"><Empty icon="clock" title="Nothing recorded on this day" hint="Use “Add work” to log what you did, with start and end times." /></div> :
+      {!log.items.length && !log.manual.length ? <Empty icon="clock" title="Nothing recorded on this day" hint="Click a time in the calendar, or drag over it, to log what you did." /> :
         <ol className="dlog" aria-label="Timeline, earliest first">
           {log.items.map((i: any, k: number) => {
-            const t = <span className="tm">{clockS(i.start)}{i.end ? <> <span aria-hidden="true">→</span><span className="sr"> to </span> {clockS(i.end)}</> : i.running ? <> → <i className="dot" /> now</> : ''}</span>
+            const t = <span className="tm">{clockS(i.start)}{i.end ? <> <span aria-hidden="true">→</span><span className="sr"> to </span> {clockS(i.end)}</> : i.running ? <> → now</> : ''}</span>
             if (i.kind === 'checkin' || i.kind === 'checkout') return <li key={k} className="dmark"><span className="tm">{clockS(i.start)}</span><span className="mute"><Icon name={i.kind === 'checkin' ? 'play' : 'check'} size={13} /> {i.kind === 'checkin' ? 'Checked in' : 'Checked out'}</span></li>
             if (i.kind === 'gap') return <li key={k} className="dgap">{t}<span className="dd">{fmtDur(i.seconds)}</span>
               <span className="mute">Not logged</span>
-              <span className="acts2"><button className="btn" onClick={() => setAdd({ start: clockS(i.start), end: clockS(i.end) })}>Log work</button>
-                <button className="btn ghost" onClick={() => setBrk({ preset: { start: clockS(i.start), end: clockS(i.end) } })}>It was a break</button></span></li>
+              <span className="acts2"><button className="link" onClick={() => setAdd({ start: clockS(i.start), end: clockS(i.end) })}>Log work</button>
+                <button className="link" onClick={() => setBrk({ preset: { start: clockS(i.start), end: clockS(i.end) } })}>It was a break</button></span></li>
             if (i.kind === 'break') return <li key={k} className="dbrk">{t}<span className="dd">{fmtDur(i.seconds)}</span>
               <span><Icon name="coffee" size={14} /> <b>{i.label || 'Break'}</b>{i.clash && <span className="pill" style={{ color: 'var(--warn)' }}>overlaps work</span>}{i.running && <span className="pill">on now</span>}</span>
               <span className="acts2"><button className="iconbtn" aria-label={`Edit ${i.label || 'break'}`} title="Edit break" onClick={() => setBrk({ b: log && { id: i.break_id, label: i.label, start_at: i.start, end_at: i.end } })}><Icon name="edit" /></button></span></li>
             return <li key={k} className="dwork">{t}<span className="dd">{fmtDur(i.seconds)}</span>
               <span><Dot color={i.color} size={9} /> <button className="rowtitle" onClick={() => { const e = entry(i.entry_id); e ? setEdit(e) : toast('Open it from Entries', { kind: 'info' }) }}><span className="sr">Edit </span>{i.title}</button>
-                {i.project && <span className="pill">{i.project}</span>}{i.kind === 'background' && <span className="pill"><Icon name="layers" size={12} /> background, adds no hours</span>}{i.kind === 'work' && i.seconds - i.counted > 1 && <span className="pill">shared, counts {fmtDur(i.counted)}</span>}{i.clash && <span className="pill" style={{ color: 'var(--warn)' }}>during a break</span>}{i.series_days > 1 && <span className="pill" title="This task continues on other days">↔ {i.series_days} days</span>}{i.starred && <Icon name="star" size={13} fill />}</span>
+                {i.project && <span className="mute small dproj">{i.project}</span>}{i.kind === 'background' && <span className="pill"><Icon name="layers" size={12} /> background, adds no hours</span>}{i.kind === 'work' && i.seconds - i.counted > 1 && <span className="pill">shared, counts {fmtDur(i.counted)}</span>}{i.clash && <span className="pill" style={{ color: 'var(--warn)' }}>during a break</span>}{i.series_days > 1 && <span className="pill" title="This task continues on other days">↔ {i.series_days} days</span>}{i.starred && <Icon name="star" size={13} fill />}</span>
               <span className="acts2"><button className="iconbtn" aria-label={`Edit ${i.title}`} title="Edit entry" onClick={() => { const e = entry(i.entry_id); e && setEdit(e) }}><Icon name="edit" /></button></span></li>
           })}</ol>}
 
-      {log.manual.length > 0 && <><h2 className="sec" style={{ marginTop: 18 }}>Logged without start/end times</h2>
+      {log.manual.length > 0 && <><h2 className="sec">Logged without times</h2>
         <div className="entries">{log.manual.map((m: any) => { const e = entry(m.entry_id); return e ? <EntryRow key={m.entry_id} e={e} onEdit={setEdit} onChanged={reload} /> : null })}</div></>}
+      </div></div>
     </>}
 
     {edit && <Modal title="Edit entry" onClose={() => setEdit(null)}><EntryForm initial={edit} allowTimer={false} onDone={() => { setEdit(null); reload() }} /></Modal>}

@@ -135,3 +135,10 @@ export function isoWeekId(date: string): string {
   const yearStart = new Date(Date.UTC(dt.getUTCFullYear(), 0, 1))
   return `${dt.getUTCFullYear()}-W${pad(Math.ceil(((+dt - +yearStart) / 864e5 + 1) / 7))}`
 }
+
+/** Time typed in one box: "45m", "1h30", or a range "9:30-10:15" / "9 to 10". null = not understood. */
+export function parseSpent(input: string): { seconds: number } | { start: number; end: number } | null {
+  const m = /^\s*([\d:.\sapm]+?)\s*(?:-|–|→|\bto\b)\s*([\d:.\sapm]+?)\s*$/i.exec(input)
+  if (m) { const start = parseClock(m[1]), end = parseClock(m[2]); return start === null || end === null || start === end ? null : { start, end } }
+  const seconds = parseDurationSec(input); return Number.isNaN(seconds) || seconds <= 0 ? null : { seconds }
+}

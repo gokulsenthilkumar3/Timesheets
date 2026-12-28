@@ -22,6 +22,8 @@ export function useData<T>(name: string, ...args: unknown[]): [T | null, () => v
 }
 
 export const hm = (min: number | null | undefined) => min == null ? '–' : `${Math.floor(Math.abs(min) / 60)}h ${String(Math.round(Math.abs(min) % 60)).padStart(2, '0')}m`
+/** Like hm, but without a leading "0h". */
+export const hms = (min: number) => { const m = Math.round(min); return m < 60 ? `${m}m` : hm(m) }
 export const hrs = (min: number | null | undefined) => min == null ? '–' : (min / 60).toFixed(1) + ' h'
 export const pct = (x: number | null | undefined) => x == null ? '–' : Math.round(x * 100) + '%'
 const p2 = (n: number) => String(n).padStart(2, '0')

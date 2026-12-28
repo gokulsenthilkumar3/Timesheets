@@ -56,7 +56,7 @@ function showMain(page?: string) {
 }
 function showQuick() {
   if (quick && !quick.isDestroyed()) { quick.show(); quick.focus(); quick.webContents.send('focus'); return }
-  quick = makeWindow({ width: 520, height: 470, resizable: false, alwaysOnTop: true, title: 'Quick add', minimizable: false }, '#quick')
+  quick = makeWindow({ width: 580, height: 560, resizable: false, alwaysOnTop: true, title: 'Quick add', minimizable: false }, '#quick')
   quick.once('ready-to-show', () => quick!.show())
   quick.on('blur', () => { /* stay open until Esc/save so it doesn't vanish mid-typing */ })
 }

@@ -3,21 +3,6 @@ import { fmtDur } from '../../core/time'
 import { call, useData, reportError, WEB } from './hooks'
 import { Dot, Icon, useToast } from './ui'
 
-const toggle = (id: number) => call('togglePin', id).catch(reportError)
-
-/** Today page: one click stops the running timer and carries on with another task. */
-export function QuickSwitch() {
-  const [tasks] = useData<any[]>('quickTasks', 7); const toast = useToast()
-  const list = tasks?.filter(t => !t.running) ?? []; if (!list.length) return null
-  const go = (t: any) => call('continueEntry', t.id).then(() => toast(`Now on: ${t.title}`, { kind: 'ok' })).catch(reportError)
-  return <div className="card qs" role="group" aria-label="Quick switch">
-    <span className="mute small">Switch to</span>
-    {list.map(t => <span className="qst" key={t.id}>
-      <button className="qsb" onClick={() => go(t)} title={`${t.title}${t.project ? ` · ${t.project}` : ''}${t.todaySec ? ` · ${fmtDur(t.todaySec)} today` : ''}`}><Dot color={t.color} size={8} /><span className="qsn">{t.title}</span>{t.project && <span className="mute small">{t.project}</span>}</button>
-      <button className={'iconbtn' + (t.pinned ? ' on' : '')} aria-pressed={t.pinned} aria-label={`Pin ${t.title}`} title={t.pinned ? 'Unpin' : 'Pin (keep it first)'} onClick={() => toggle(t.id)}><Icon name="pin" size={13} fill={t.pinned} /></button></span>)}
-    <button className="link" onClick={() => window.ts.openSwitch()} title={WEB ? 'All tasks' : 'All tasks (Ctrl+Alt+S)'}>All…</button></div>
-}
-
 /** The small window behind the global shortcut: type to find a task, Enter to switch; unknown text starts a new task. */
 export function Switcher({ embedded = false }: { embedded?: boolean }) {
   const [tasks] = useData<any[]>('quickTasks', 200)
