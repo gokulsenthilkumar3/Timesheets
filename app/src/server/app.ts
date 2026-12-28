@@ -18,6 +18,8 @@ export interface Options {
   https?: boolean
   /** a proxy sits in front: take the visitor's address from X-Forwarded-For */
   proxy?: boolean
+  /** the header in which the proxy reports the visitor's address (it must overwrite what visitors send) */
+  ipHeader?: string
 }
 const INTERNAL = new Set(['isRealDate', 'purgeTrash'])
 const MIME: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json', '.ico': 'image/x-icon' }
@@ -60,7 +62,7 @@ export function createApp(o: Options): { server: Server; close: () => Promise<vo
   timers.forEach(t => t.unref())
 
   const cookie = (t: string, age: number) => `ts_session=${t}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${o.https ? '; Secure' : ''}`
-  const ipOf = (req: IncomingMessage) => (o.proxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim()) || req.socket.remoteAddress || '?'
+  const ipOf = (req: IncomingMessage) => (o.ipHeader && String(req.headers[o.ipHeader.toLowerCase()] ?? '')) || (o.proxy && String(req.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim()) || req.socket.remoteAddress || '?'
   /** Someone sitting at the computer that runs the server. */
   const isLocal = (req: IncomingMessage) => !o.proxy && !req.headers['x-forwarded-for'] && /^(::1|(::ffff:)?127\.)/.test(req.socket.remoteAddress ?? '')
   const signup = (req: IncomingMessage) => o.openSignup ? 'open' : accounts.count() > 0 ? 'closed' : isLocal(req) ? 'open' : o.setupCode ? 'code' : 'closed'

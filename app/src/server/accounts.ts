@@ -65,6 +65,12 @@ export class Accounts {
     const p = await hash(checkPassword(next))
     this.db.prepare('UPDATE user SET pass=? WHERE id=?').run(p, id); this.db.prepare('DELETE FROM session WHERE user_id=? AND token_hash<>?').run(id, sha(keepToken))
   }
+  /** Forgotten password (run on the server itself): sets a random one and signs out every device. */
+  async resetPassword(email: string): Promise<string> {
+    const u = this.db.prepare('SELECT id FROM user WHERE email=?').get(email.trim()) as any; if (!u) throw new HttpError(404, 'No account with that email')
+    const next = randomBytes(12).toString('base64url')
+    this.db.prepare('UPDATE user SET pass=? WHERE id=?').run(await hash(next), u.id); this.endAll(u.id); return next
+  }
   setZone(id: string, z: unknown) { if (!validZone(z)) throw new HttpError(400, 'Unknown time zone'); this.db.prepare('UPDATE user SET timezone=? WHERE id=?').run(z, id) }
 
   /** Only a hash of the token is stored, so a copy of this database cannot be used to sign in. */

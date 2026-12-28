@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { createApp, Options } from './app'
 import { connect, withDb } from '../main/db'
 import * as api from '../main/api'
+import { Accounts } from './accounts'
 
 let dir: string, base: string, stop: () => Promise<void>
 async function start(o: Partial<Options> = {}) { const a = createApp({ dataDir: join(dir, 'data'), ...o }); await new Promise<void>(ok => a.server.listen(0, '127.0.0.1', ok)); base = `http://127.0.0.1:${(a.server.address() as any).port}`; stop = a.close }
@@ -46,6 +47,17 @@ describe('accounts', () => {
     expect((await post('/api/login', { email: 'me@example.com', password: PW })).status).toBe(429)
     const raw = ['accounts.db', 'accounts.db-wal'].map(f => readFileSync(join(dir, 'data', f)).toString('latin1')).join('')
     expect(raw).toContain('me@example.com'); expect(raw).not.toContain(PW); expect(raw).not.toContain(a.cookie.split('=')[1])
+  })
+  it('online: secure cookie, and guessing from one address does not lock out another', async () => {
+    await start({ https: true, proxy: true, ipHeader: 'fly-client-ip', setupCode: 'a-long-setup-code' }); const from = (ip: string) => ({ 'fly-client-ip': ip, 'x-forwarded-for': '1.1.1.1, 66.241.0.1' })
+    const r = await join_('me@example.com', 'UTC', { code: 'a-long-setup-code' }, from('203.0.113.1')); expect(r.headers.get('set-cookie')).toMatch(/; Secure/); expect(r.headers.get('strict-transport-security')).toBeTruthy()
+    for (let i = 0; i < 6; i++) await post('/api/login', { email: 'me@example.com', password: 'wrong' }, '', from('198.51.100.7'))
+    expect((await post('/api/login', { email: 'me@example.com', password: PW }, '', from('198.51.100.7'))).status).toBe(429)
+    expect((await post('/api/login', { email: 'me@example.com', password: PW }, '', from('203.0.113.1'))).status).toBe(200)
+  })
+  it('a forgotten password can be reset on the server while it runs', async () => {
+    await start(); const a = (await join_('me@example.com')).cookie; const x = new Accounts(join(dir, 'data', 'accounts.db')); const next = await x.resetPassword('me@example.com'); await expect(x.resetPassword('no@example.com')).rejects.toThrow('No account'); x.close()
+    await expect(call(a, 'today')).rejects.toThrow('401'); expect((await post('/api/login', { email: 'me@example.com', password: PW })).status).toBe(401); expect((await post('/api/login', { email: 'me@example.com', password: next })).status).toBe(200)
   })
   it('signing out ends the session; a new password signs out the other devices', async () => {
     await start(); const a = (await join_('me@example.com')).cookie, b = (await post('/api/login', { email: 'ME@example.com ', password: PW })).cookie
