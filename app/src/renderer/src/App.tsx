@@ -35,6 +35,11 @@ const PLACES: { label: string; icon: string; pages: Key[]; gap?: boolean }[] = [
   { label: 'Insights', icon: 'chart', pages: ['insights'], gap: true }, { label: 'Review', icon: 'book', pages: ['reviews', 'goals', 'achievements', 'reports'] },
   { label: 'Projects & tags', icon: 'library', pages: ['projects', 'categories', 'tags', 'tools', 'people'], gap: true }, { label: 'Settings', icon: 'cog', pages: ['settings'] }
 ]
+/** The address names the page (#/week, #/day/2026-12-28), so Back, Forward, refresh and bookmarks work. */
+const address = (p: Key, date: string) => '#/' + p + (p === 'day' && date !== ymd() ? '/' + date : '')
+function fromAddress(): { page: Key; date: string } { const [, p, d] = location.hash.split('/'); const ok = PAGES.some(x => x[0] === p) && location.hash.startsWith('#/'); return { page: ok ? p as Key : 'today', date: ok && isRealDate(d) ? d : ymd() } }
+const isRealDate = (d?: string): d is string => !!d && /^\d{4}-\d\d-\d\d$/.test(d) && !isNaN(+new Date(d + 'T00:00')) && ymd(new Date(d + 'T00:00')) === d
+
 /** How many of my tasks are due today or late. */
 function Due() {
   const [b] = useData<any>('listTasks'); const l = (b?.tasks ?? []).filter((t: any) => !t.completed_at && !t.assignee && t.due_date && t.due_date <= ymd()), late = l.some((t: any) => t.due_date < ymd())
@@ -45,7 +50,7 @@ const FOLD = 'ts.menu', folded = (): string[] => { try { const l = JSON.parse(lo
 const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
 export function App() {
-  const [page, setPage] = useState<Key>('today'); const [dayDate, setDayDate] = useState(ymd())
+  const [page, setPage] = useState<Key>(() => fromAddress().page); const [dayDate, setDayDate] = useState(() => fromAddress().date)
   const [help, setHelp] = useState(false); const [pal, setPal] = useState(false); const [checkout, setCheckout] = useState(false); const [onboard, setOnboard] = useState(false)
   const [sw, setSw] = useState(false); const [more, setMore] = useState(false)      // more = the phone menu
   const [, setTheme] = useState(0); const [shut, setShut0] = useState(folded); const fold = (l: string) => setShut0(o => { const n = o.includes(l) ? o.filter(x => x !== l) : [...o, l]; localStorage.setItem(FOLD, JSON.stringify(n)); return n })
@@ -54,6 +59,9 @@ export function App() {
   const focusBar = () => (window.innerWidth <= 640 ? go('today', 'ts-focus-quicklog') : window.dispatchEvent(new Event('ts-focus-quicklog')))
   const go = (p: Key, after?: string) => { setPage(p); if (after) setTimeout(() => window.dispatchEvent(new Event(after)), 60) }
 
+  useEffect(() => { const h = address(page, dayDate); if (location.hash === h) return; if (location.hash.startsWith('#/')) history.pushState(null, '', h); else history.replaceState(null, '', h) }, [page, dayDate])
+  useEffect(() => { const h = () => { const a = fromAddress(); setPage(a.page); setDayDate(a.date) }; window.addEventListener('popstate', h); return () => window.removeEventListener('popstate', h) }, [])
+  useEffect(() => { document.getElementById('main')?.scrollTo(0, 0) }, [page])
   useEffect(() => window.ts.onNavigate(p => PAGES.some(x => x[0] === p) && setPage(p as Key)), [])
   // a reminder fired: offer Snooze / Log now right in the app (Windows toasts cannot carry buttons for us)
   useEffect(() => window.ts.onReminder(due => {
@@ -64,7 +72,7 @@ export function App() {
   useEffect(() => { call<Record<string, string>>('getSettings').then(s => !s.onboarded && setOnboard(true)) }, [])
   useEffect(() => { const h = () => setTheme(x => x + 1); window.addEventListener('ts-theme', h); return () => window.removeEventListener('ts-theme', h) }, [])
   useEffect(() => {
-    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d.name === 'checkout') setCheckout(true); else if (d.name === 'openday') { setDayDate(d.detail || ymd()); setPage('day') } else if (d.name === 'goto' && PAGES.some(x => x[0] === d.detail)) setPage(d.detail) }
+    const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d.name === 'checkout') setCheckout(true); else if (d.name === 'log') focusBar(); else if (d.name === 'newtask') go('tasks', 'ts-focus-task'); else if (d.name === 'openday') { setDayDate(d.detail || ymd()); setPage('day') } else if (d.name === 'goto' && PAGES.some(x => x[0] === d.detail)) setPage(d.detail) }
     window.addEventListener('ts-cmd', h); return () => window.removeEventListener('ts-cmd', h)
   }, [])
   useEffect(() => {
@@ -113,12 +121,12 @@ export function App() {
         <button className={'nav moreb' + (PLACES.indexOf(place) > 3 ? ' on' : '')} aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" size={17} /><span className="lbl">More</span></button>
         <div className="foot">
           <button className="nav" title="Help and shortcuts (?)" onClick={() => setHelp(true)}><Icon name="help" size={17} /><span className="lbl">Help <kbd>?</kbd></span></button>
-          <button className="nav" title="Toggle theme" onClick={() => setThemePref(dark ? 'light' : 'dark')}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
+          <button className="nav" title="Toggle theme" onClick={() => { const f = () => setThemePref(dark ? 'light' : 'dark'); 'startViewTransition' in document && !matchMedia('(prefers-reduced-motion:reduce)').matches ? (document as any).startViewTransition(f) : f() }}><Icon name={dark ? 'sun' : 'moon'} size={17} /><span className="lbl">{dark ? 'Light' : 'Dark'} theme</span></button>
           {WEB ? <span className="who" title={window.ts.web!.email}>{window.ts.web!.email}</span> : <SyncLine open={() => { sessionStorage.setItem('settings-tab', 'sync'); go('settings'); window.dispatchEvent(new Event('ts-sync-tab')) }} />}
         </div>
       </nav>
       {more && <div className="scrim" onClick={() => setMore(false)} />}
-      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'reports' ? ' doc' : page === 'settings' ? ' setp' : '')}>{WEB && <ZoneWarning />}
+      <div className={'content' + (page === 'today' ? ' home' : '')}><TimerBar /><main id="main" tabIndex={-1}><div className={'page' + (page === 'reports' ? ' doc' : page === 'settings' ? ' setp' : '')} key={page}>{WEB && <ZoneWarning />}
         {place.pages.length > 1 && <div className="subnav" role="group" aria-label={place.label}>{place.pages.map(k => <button key={k} aria-pressed={k === page} className={k === page ? 'on' : ''} onClick={() => open(k)}>{PAGES.find(p => p[0] === k)![1]}</button>)}</div>}
         {page === 'day' ? <Day date={dayDate} onDate={setDayDate} /> : <Page />}</div></main></div>
       {help && <Help onClose={() => setHelp(false)} />}

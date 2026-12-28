@@ -98,8 +98,10 @@ export function Pop({ label, icon, count, menu, children }: { label: string; ico
 export const Tag = ({ color, children }: { color?: string | null; children: ReactNode }) => <span className="ptag" style={{ ['--c' as any]: color || 'var(--ctl)' }}>{children}</span>
 export const Dot = ({ color, size = 9 }: { color?: string | null; size?: number }) =>
   <i className="cdot" style={{ width: size, height: size, background: color || 'var(--mute)' }} />
-export function Empty({ icon, title, hint }: { icon: string; title: string; hint?: string }) {
-  return <div className="empty"><Icon name={icon} size={26} /><b>{title}</b>{hint && <span>{hint}</span>}</div>
+/** An empty page says why it is empty and offers the next step (children = buttons). `ghost` draws faint columns behind it: what will be here. */
+export function Empty({ icon, title, hint, ghost, children }: { icon: string; title: string; hint?: string; ghost?: boolean; children?: ReactNode }) {
+  return <div className={'empty' + (ghost ? ' ghost' : '')}>{ghost && <div className="gbars" aria-hidden="true">{[38, 62, 50, 78, 56, 18, 12, 46, 70, 64, 88, 60, 22, 14, 52, 74, 58, 82, 66].map((h, i) => <i key={i} style={{ height: h + '%' }} />)}</div>}
+    <Icon name={icon} size={26} /><b>{title}</b>{hint && <span>{hint}</span>}{children && <div className="eacts">{children}</div>}</div>
 }
 
 // ---------- 24-hour time input ----------
